@@ -1,0 +1,69 @@
+"""Configurações do Sentinela_Sults · Painel de Automação SULTS.
+
+Todos os caminhos podem ser trocados por variáveis de ambiente, sem mexer no código.
+"""
+from pathlib import Path
+import os
+
+# Identidade do projeto: mude AQUI e o nome muda no título da aba, no cabeçalho e no rodapé.
+NOME_PROJETO = "Sentinela_Sults"            # nome oficial (documentos, logs, código)
+NOME_COMPONENTE = "Painel de Automação SULTS"  # este componente; o outro é o robô de inativação
+VERSAO = "3.2"                              # versão do produto (robô e painel andam juntos)
+EMPRESA = "Diniz Franchising"
+
+RAIZ = Path(__file__).resolve().parent
+DADOS = RAIZ / "dados"
+
+# Planilha alimentada pelo fluxo "Forms → Controle SULTS" (Power Automate), sincronizada do SharePoint.
+CONTROLE_ACESSO = Path(
+    os.environ.get(
+        "SULTS_CONTROLE_ACESSO",
+        Path.home()
+        / "DINIZ FRANCHISING ADMINISTRACAO LTDA"
+        / "TI_FS - Documentos"
+        / "TI_ARQUIVOS"
+        / "Controle_Acesso_SULTS.xlsx",
+    )
+)
+ABA_RESPOSTAS = "Respostas Forms"
+ABA_UNIDADES = "Unidades"
+
+# Diretório da planilha geral de usuários do SULTS (atualização manual):
+# basta salvar aqui uma nova exportação "Pessoas" do SULTS; o painel usa sempre o arquivo mais recente.
+BASE_SULTS_DIR = Path(os.environ.get("SULTS_BASE_DIR", DADOS / "base_sults"))
+BASE_SULTS_ALERTA_DIAS = 7
+
+# "simulacao" não altera nada no SULTS. "producao" usa o robô real (core/sults.py).
+MODO = os.environ.get("SULTS_MODO", "simulacao").lower()
+MODO_SIMULACAO = MODO != "producao"
+
+DOMINIO_EMAIL = "franquias.oticasdiniz.com.br"
+
+# Robô de inativação existente (Playwright + Edge). O painel não altera o robô:
+# chama-o em processo separado, com o .venv e o .env dele.
+AGENTE_INATIVACAO_DIR = Path(
+    os.environ.get("SULTS_AGENTE_INATIVACAO_DIR", r"C:\Agentes\Agente automação inativação usuários")
+)
+AGENTE_INATIVACAO_SCRIPT = "agente_inativacao_sults.py"
+AGENTE_PYTHON = AGENTE_INATIVACAO_DIR / ".venv" / "Scripts" / "python.exe"
+
+# Mesmos status usados na aba Pedidos / Painel do Controle_Acesso_SULTS.xlsx
+STATUS_PEDIDO = [
+    "Pendente",
+    "Em análise",
+    "Cadastrado",
+    "Liberado",
+    "Recusado – dados incorretos",
+]
+STATUS_FINAIS = {"Cadastrado", "Liberado", "Recusado – dados incorretos"}
+
+# Motivos do formulário → fila de tratamento
+MOTIVOS = {
+    "primeiro": "Primeiro acesso",
+    "senha": "Esqueci minha senha",
+    "bloqueado": "Usuário bloqueado",
+    "mudanca": "Mudei de loja ou de cargo",
+    "outros": "Outros motivos",
+}
+
+VISAO_PADRAO = "Colaborador - Universidade Diniz"

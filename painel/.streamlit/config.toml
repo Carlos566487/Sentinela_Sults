@@ -1,0 +1,34 @@
+[server]
+headless = true
+runOnSave = true
+
+[browser]
+gatherUsageStats = false
+
+# Identidade visual Diniz Franchising
+#   Vermelho Diniz  #B7002B (cor do logo)   ·  vermelho escuro #8A0021
+#   Grafite         #1C1C21                 ·  cinza claro     #F7F7F7 (texto do logo)
+[theme]
+base = "light"
+primaryColor = "#B7002B"
+backgroundColor = "#F5F5F6"
+secondaryBackgroundColor = "#ECECEE"
+textColor = "#1C1C21"
+linkColor = "#B7002B"
+borderColor = "#E2E2E6"
+showWidgetBorder = true
+baseRadius = "8px"
+buttonRadius = "8px"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&display=swap"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+baseFontSize = 15
+dataframeHeaderBackgroundColor = "#F1F1F3"
+chartCategoricalColors = ["#B7002B", "#3F3F46", "#E07A8B", "#A1A1AA", "#7A0E26", "#D4D4D8"]
+
+[theme.sidebar]
+backgroundColor = "#1C1C21"
+secondaryBackgroundColor = "#2A2A31"
+textColor = "#E9E9EC"
+borderColor = "#34343C"
+primaryColor = "#E0334F"

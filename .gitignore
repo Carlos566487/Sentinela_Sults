@@ -1,0 +1,22 @@
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Dados pessoais e artefatos de execução do robô
+robo/historico/
+robo/logs/
+robo/prints/
+
+# Dados locais do painel (histórico, fila, base SULTS); só as regras de cargo são versionadas
+painel/dados/*
+!painel/dados/regras_cargo.csv
+painel/Imagens/
+
+# Python / ferramentas
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.idea/
+.vscode/
