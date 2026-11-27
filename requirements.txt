@@ -1,0 +1,3 @@
+# Sentinela_Sults - dependências do projeto inteiro (robô + painel), em um único ambiente (.venv na raiz)
+-r robo/requirements.txt
+-r painel/requirements.txt

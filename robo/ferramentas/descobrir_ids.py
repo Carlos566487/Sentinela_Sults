@@ -3,7 +3,7 @@
 Descobre os ids que o modo API precisa, a partir de um chamado que já existe.
 
 Uso (na pasta do projeto):
-    .venv\\Scripts\\python ferramentas\\descobrir_ids.py 2694
+    ..\\.venv\\Scripts\\python ferramentas\\descobrir_ids.py 2694
 
 Mostra:
   - category.id / category.name          -> SULTS_CATEGORIA_INATIVACAO_ID

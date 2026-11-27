@@ -3,7 +3,7 @@
 Testes do modo API (v3.0). Nenhum teste acessa a SULTS real: as respostas HTTP são simuladas.
 
 Rodar (na pasta do projeto):
-    .venv\\Scripts\\python -m unittest -v
+    ..\\.venv\\Scripts\\python -m unittest -v
 """
 import csv
 import json

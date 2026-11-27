@@ -8,10 +8,11 @@ import os
 # Identidade do projeto: mude AQUI e o nome muda no título da aba, no cabeçalho e no rodapé.
 NOME_PROJETO = "Sentinela_Sults"            # nome oficial (documentos, logs, código)
 NOME_COMPONENTE = "Painel de Automação SULTS"  # este componente; o outro é o robô de inativação
-VERSAO = "3.2"                              # versão do produto (robô e painel andam juntos)
+VERSAO = "3.3"                              # versão do produto (robô e painel andam juntos)
 EMPRESA = "Diniz Franchising"
 
-RAIZ = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent          # ...\Sentinela_Sults\painel
+PROJETO = RAIZ.parent                           # ...\Sentinela_Sults (pasta única do projeto)
 DADOS = RAIZ / "dados"
 
 # Planilha alimentada pelo fluxo "Forms → Controle SULTS" (Power Automate), sincronizada do SharePoint.
@@ -39,13 +40,11 @@ MODO_SIMULACAO = MODO != "producao"
 
 DOMINIO_EMAIL = "franquias.oticasdiniz.com.br"
 
-# Robô de inativação existente (Playwright + Edge). O painel não altera o robô:
-# chama-o em processo separado, com o .venv e o .env dele.
-AGENTE_INATIVACAO_DIR = Path(
-    os.environ.get("SULTS_AGENTE_INATIVACAO_DIR", r"C:\Agentes\Agente automação inativação usuários")
-)
+# Robô (Playwright + Edge + API): pasta "robo" ao lado desta. O painel o chama em processo separado,
+# com o .env do robô e o ambiente Python único do projeto (.venv na raiz, criado por instalar.bat).
+AGENTE_INATIVACAO_DIR = Path(os.environ.get("SULTS_AGENTE_INATIVACAO_DIR", PROJETO / "robo"))
 AGENTE_INATIVACAO_SCRIPT = "agente_inativacao_sults.py"
-AGENTE_PYTHON = AGENTE_INATIVACAO_DIR / ".venv" / "Scripts" / "python.exe"
+AGENTE_PYTHON = Path(os.environ.get("SULTS_PYTHON", PROJETO / ".venv" / "Scripts" / "python.exe"))
 
 # Mesmos status usados na aba Pedidos / Painel do Controle_Acesso_SULTS.xlsx
 STATUS_PEDIDO = [

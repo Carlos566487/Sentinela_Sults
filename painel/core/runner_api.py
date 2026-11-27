@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Consultas e ações rápidas na API do SULTS, SEM abrir o navegador (Python do .venv do robô).
+"""Consultas e ações rápidas na API do SULTS, SEM abrir o navegador (Python do .venv do projeto).
 
-    <agente>\\.venv\\Scripts\\python.exe runner_api.py <pasta_do_agente> status
-    <agente>\\.venv\\Scripts\\python.exe runner_api.py <pasta_do_agente> devolver <chamado> <arquivo_mensagem.txt>
+    <Sentinela_Sults>\\.venv\\Scripts\\python.exe runner_api.py <pasta_do_agente> status
+    <Sentinela_Sults>\\.venv\\Scripts\\python.exe runner_api.py <pasta_do_agente> devolver <chamado> <arquivo_mensagem.txt>
 
 status   -> chamados de inativação abertos (com você / na Fila), com o CPF lido do formulário de cada um.
 classificar -> todos os chamados abertos, por situação (não assumido / recebido / outro responsável) e assunto.

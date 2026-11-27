@@ -7,6 +7,7 @@ O que este módulo faz (detalhes em docs/API_SULTS.md):
   - timeline(ticket_id)         -> GET  /api/v2/chamados/ticket/timeline-event/list
   - adicionar_interacao(...)    -> POST /api/v2/chamados/ticket/comment/add
   - concluir(ticket_id)         -> PUT  /api/v2/chamados/ticket/conclude
+  - criar_chamado(...)          -> POST /api/v2/chamados/ticket/add (sem repetição automática: evita duplicar)
 
 Regras da API respeitadas aqui:
   - Cabeçalho "Authorization: <token v2>" SEM a palavra "Bearer".
@@ -25,6 +26,7 @@ import logging
 import re
 import time
 import unicodedata
+from datetime import timezone
 
 import requests
 
@@ -32,6 +34,7 @@ log = logging.getLogger("sentinela-sults.api")
 
 URL_PADRAO = "https://api.sults.com.br"
 STATUS_INTERACAO = {"NEW", "IN_PROGRESS", "AWAITING_REQUESTER", "AWAITING_ASSIGNEE", "RESOLVED"}  # CLOSED não é aceito
+DIRECOES = {"ADMIN_TO_ADMIN", "COMPANY_TO_ADMIN", "ADMIN_TO_COMPANY"}
 
 
 # ---------------------------------------------------------------------------
@@ -60,6 +63,10 @@ class ApiNaoEncontrado(ApiErro):
 
 class ApiIndisponivel(ApiErro):
     """429/5XX (ou falha de rede) mesmo depois de todas as tentativas."""
+
+
+class ApiResultadoIncerto(ApiIndisponivel):
+    """Escrita sem resposta (falha de rede ou 5XX): a SULTS PODE ter gravado. Não repita sem conferir antes."""
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +111,10 @@ class SultsAPI:
         except ValueError:
             return ""  # 429 vem em HTML: não faz parse
 
-    def _requisitar(self, metodo: str, rota: str, params: dict | None = None, corpo: dict | None = None):
+    def _requisitar(self, metodo: str, rota: str, params: dict | None = None, corpo: dict | None = None,
+                    repetir_incerto: bool = True):
+        """repetir_incerto=False: em falha de rede ou 5XX não repete (a escrita pode ter sido gravada) e
+        levanta ApiResultadoIncerto. O 429 continua sendo repetido: nele a SULTS recusou sem gravar."""
         url = f"{self.base_url}{rota}"
         cabecalhos, dados = {}, None
         if corpo is not None:
@@ -121,6 +131,8 @@ class SultsAPI:
                 status = resposta.status_code
             except requests.RequestException as erro:
                 motivo = f"falha de rede ({type(erro).__name__})"
+                if not repetir_incerto:
+                    raise ApiResultadoIncerto(f"{descricao}: {motivo}; confira na SULTS antes de repetir", None, rota)
             else:
                 if 200 <= status < 300:
                     return resposta
@@ -133,6 +145,8 @@ class SultsAPI:
                 if status != 429 and status < 500:
                     raise ApiErro(f"{descricao}: HTTP {status} {self._mensagem_erro(resposta)}".strip(), status, rota)
                 motivo = "429 limite de requisições" if status == 429 else f"HTTP {status}"
+                if status != 429 and not repetir_incerto:
+                    raise ApiResultadoIncerto(f"{descricao}: {motivo}; confira na SULTS antes de repetir", status, rota)
 
             if tentativa < len(self.ESPERAS):
                 espera = self.ESPERAS[tentativa]
@@ -201,6 +215,57 @@ class SultsAPI:
         self._requisitar("PUT", "/api/v2/chamados/ticket/conclude",
                          corpo={"ticketId": int(ticket_id), "actionUserId": self.usuario_id})
 
+    @staticmethod
+    def corpo_chamado(solicitante_id, titulo: str, mensagem_html: str, direcao: str, *, responsavel_id=None,
+                      departamento_destino_id=None, departamento_origem_id=None, assunto_id=None,
+                      unidade_id=None, prazo_utc=None) -> dict:
+        """Monta e valida o corpo de POST /api/v2/chamados/ticket/add (opcionais vazios ficam de fora).
+        prazo_utc: datetime com fuso (vai em UTC ISO 8601, ex.: 2026-10-07T21:00:00Z)."""
+        if direcao not in DIRECOES:
+            raise ValueError(f"direção '{direcao}' inválida (use {sorted(DIRECOES)})")
+        if not str(solicitante_id or "").strip():
+            raise ValueError("solicitante (requesterUserId) é obrigatório")
+        if not (titulo or "").strip():
+            raise ValueError("título (subject) é obrigatório")
+        if not html_para_texto(mensagem_html):
+            raise ValueError("mensagem (messageHtml) é obrigatória")
+        corpo = {"requesterUserId": int(solicitante_id), "subject": titulo.strip(), "direction": direcao,
+                 "messageHtml": mensagem_html}
+        opcionais = {"assigneeUserId": responsavel_id, "inboundDepartmentId": departamento_destino_id,
+                     "outboundDepartmentId": departamento_origem_id, "categoryId": assunto_id, "companyId": unidade_id}
+        for chave, valor in opcionais.items():
+            if valor not in (None, ""):
+                corpo[chave] = int(valor)
+        if prazo_utc is not None:
+            if prazo_utc.tzinfo is None:
+                raise ValueError("prazo sem fuso horário: informe um datetime com tzinfo")
+            corpo["dueDate"] = prazo_utc.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return corpo
+
+    def criar_chamado(self, solicitante_id, titulo: str, mensagem_html: str, direcao: str = "COMPANY_TO_ADMIN",
+                      **opcionais) -> int:
+        """Abre um chamado e devolve o id criado. NÃO repete sozinho em falha de rede/5XX
+        (ApiResultadoIncerto): confira com buscar_chamado_por_titulo antes de tentar de novo."""
+        corpo = self.corpo_chamado(solicitante_id, titulo, mensagem_html, direcao, **opcionais)
+        resposta = self._requisitar("POST", "/api/v2/chamados/ticket/add", corpo=corpo, repetir_incerto=False)
+        try:
+            novo = (resposta.json() or {}).get("id")
+        except ValueError:
+            novo = None
+        if not novo:
+            raise ApiResultadoIncerto("POST /api/v2/chamados/ticket/add: resposta sem o id do chamado",
+                                      resposta.status_code, "/api/v2/chamados/ticket/add")
+        return int(novo)
+
+    def buscar_chamado_por_titulo(self, titulo: str, desde_utc, **filtros) -> dict | None:
+        """Chamado aberto a partir de `desde_utc` com exatamente este título (em qualquer situação).
+        Serve para conferir se uma criação 'incerta' foi gravada, antes de repetir."""
+        itens = self.listar_chamados(status=sorted(STATUS_INTERACAO | {"CLOSED"}),
+                                     openedAfter=desde_utc.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                     **filtros)
+        alvo = (titulo or "").strip()
+        return next((c for c in itens if (c.get("subject") or "").strip() == alvo), None)
+
 
 # ---------------------------------------------------------------------------
 # Leitura do formulário do chamado a partir do messageHtml
@@ -211,6 +276,25 @@ def html_para_texto(conteudo: str) -> str:
     texto = re.sub(r"<[^>]+>", "", texto)
     texto = html.unescape(texto).replace("\xa0", " ")
     return "\n".join(l.strip() for l in texto.splitlines() if l.strip())
+
+
+def montar_mensagem_formulario(campos: list[tuple[str, str]], itens: list[tuple[str, str]] | None = None,
+                               observacao: str = "") -> str:
+    """HTML no mesmo modelo do formulário de chamados da SULTS: rótulo em negrito, quebra de linha e valor.
+    Assim extrair_campo() lê o chamado depois, como lê os abertos pelas lojas.
+    itens: perguntas extras, na tabela 'Item N / Valor' do formulário. Todo texto é escapado (html.escape)."""
+    def esc(t):
+        return html.escape(str(t or "").strip())
+
+    partes = [f'<p style="padding-top: 10px;"><span style="font-weight:bold;">{esc(r)}</span> <br/> {esc(v)}</p>'
+              for r, v in campos]
+    if itens:
+        linhas = "".join(f"<tr><th>Item {i}</th><th>Valor</th></tr><tr><td>{esc(p)}</td><td>{esc(v)}</td></tr>"
+                         for i, (p, v) in enumerate(itens, start=1))
+        partes.append(f'<p><br/></p><table style="width: 100%;">{linhas}</table>')
+    if observacao:
+        partes.append(f"<p><br/></p><p>{esc(observacao)}</p>")
+    return "".join(partes)
 
 
 def _chave(texto: str) -> str:

@@ -6,12 +6,12 @@
 
 **Automação dos chamados de usuários do SULTS: robô RPA + painel web de operação**
 
-![Versão](https://img.shields.io/badge/versão-3.2-B7002B)
+![Versão](https://img.shields.io/badge/versão-3.3-B7002B)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-Microsoft%20Edge-2EAD33?logo=playwright&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-painel-FF4B4B?logo=streamlit&logoColor=white)
 ![API](https://img.shields.io/badge/SULTS-API%20v2-1C1C21)
-![Testes](https://img.shields.io/badge/testes-42%20passando-2EAD33)
+![Testes](https://img.shields.io/badge/testes-64%20passando-2EAD33)
 ![LGPD](https://img.shields.io/badge/LGPD-dados%20fora%20do%20Git-1C1C21)
 
 Diniz Franchising · Tecnologia da Informação
@@ -46,9 +46,11 @@ Diniz Franchising · Tecnologia da Informação
 
 O **Sentinela_Sults** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"** abertos no
 SULTS da Óticas Diniz. Ele encontra o chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS,
-**confere o resultado** e só então registra a resposta e encerra o chamado.
+**confere o resultado** e só então registra a resposta e encerra o chamado. Também **abre os chamados
+"Solicitação de Criação de Usuário"** a partir dos pedidos da planilha de controle.
 
-O projeto tem dois componentes, que trabalham juntos:
+Tudo fica em **uma única pasta** (`C:\Agentes\Sentinela_Sults`, que é também a cópia deste repositório), com um
+ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 
 | Componente | Pasta | Tecnologia | Papel |
 |---|---|---|---|
@@ -244,25 +246,24 @@ Visão geral dos pedidos de acesso, alertas da planilha de controle e últimas a
 ## 7. Instalação
 
 ```powershell
+cd C:\Agentes
 git clone https://github.com/Carlos566487/Sentinela_Sults.git
 cd Sentinela_Sults
-
-# 1) Robô
-cd robo
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env          # preencha conforme a seção 8
-# ou: dois cliques em executar_agente.bat (cria o .venv sozinho)
-
-# 2) Painel
-cd ..\painel
-python -m pip install -r requirements.txt
-$env:SULTS_AGENTE_INATIVACAO_DIR = (Resolve-Path ..\robo).Path   # onde está o robô
-python -m streamlit run streamlit_app.py
+.\instalar.bat                  # cria o .venv único e instala robô + painel (versões fixas)
+notepad robo\.env               # preencha conforme a seção 8 (criado a partir do .env.example)
 ```
 
-O painel abre em **http://localhost:8501**. Informe seu nome em **Operador**, na barra lateral, antes de executar
-ações.
+| Atalho (raiz) | O que faz |
+|---|---|
+| `instalar.bat` | Cria/atualiza o ambiente Python único (`.venv`) com as dependências do robô e do painel |
+| `iniciar_painel.bat` | Abre o painel em **http://localhost:8501** |
+| `executar_robo.bat` | Roda o robô sozinho, sem o painel (um chamado por execução; útil no Agendador de Tarefas) |
+
+Informe seu nome em **Operador**, na barra lateral do painel, antes de executar ações.
+
+> As versões das bibliotecas são fixas em `robo/requirements.txt` e `painel/requirements.txt` (validadas em
+> produção). Atualize-as só depois de rodar os testes (seção 13): o pandas 3.1, por exemplo, quebra a leitura da
+> planilha.
 
 ---
 
@@ -296,7 +297,8 @@ Variáveis do painel (opcionais):
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `SULTS_AGENTE_INATIVACAO_DIR` | `C:\Agentes\Agente automação inativação usuários` | Pasta do robô |
+| `SULTS_AGENTE_INATIVACAO_DIR` | `robo/` (ao lado de `painel/`) | Pasta do robô |
+| `SULTS_PYTHON` | `.venv\Scripts\python.exe` (raiz) | Python usado para rodar o robô |
 | `SULTS_CONTROLE_ACESSO` | SharePoint da TI › `Controle_Acesso_SULTS.xlsx` | Planilha de pedidos de acesso |
 | `SULTS_BASE_DIR` | `painel/dados/base_sults` | Exportações "Pessoas" do SULTS |
 | `SULTS_ROBO_TEMPO_MAXIMO_MIN` | `40` | Tempo máximo de uma execução do robô |
@@ -348,8 +350,8 @@ flowchart LR
 ### Pelo terminal (sem o painel)
 
 ```powershell
-cd robo
-.venv\Scripts\python agente_inativacao_sults.py
+.\executar_robo.bat
+# ou: cd robo ; ..\.venv\Scripts\python agente_inativacao_sults.py
 ```
 
 ---
@@ -417,26 +419,37 @@ id_tratamento;chamado;cpf_formatado;colaborador;inicio;fim;tentativas;resultado;
 ## 12. Estrutura do repositório
 
 ```text
-Sentinela_Sults/
+C:\Agentes\Sentinela_Sults/
 ├── README.md                      # este documento
+├── instalar.bat                   # cria o .venv único (robô + painel)
+├── iniciar_painel.bat             # abre o painel (porta 8501)
+├── executar_robo.bat              # roda o robô sem o painel
+├── requirements.txt               # junta robo/ e painel/ (requirements-dev.txt: + pytest)
+├── .venv/                         # ambiente Python único            (fora do Git)
 ├── docs/imagens/                  # telas usadas no README
-├── robo/                          # robô de inativação
-│   ├── agente_inativacao_sults.py # processo completo (passos 1 a 32)
+├── robo/                          # robô
+│   ├── agente_inativacao_sults.py # inativação completa (passos 1 a 32)
+│   ├── abertura_chamados.py       # abertura de chamados de criação de usuário
 │   ├── sults_api.py               # cliente da API v2 do SULTS
-│   ├── executar_agente.bat        # execução com dois cliques
-│   ├── .env.example               # modelo de configuração (sem segredos)
+│   ├── .env / .env.example        # configuração e segredos         (.env fora do Git)
+│   ├── historico/                 # rastreabilidade, encerrados, abertos (fora do Git)
+│   ├── logs/  prints/             # log diário e capturas de tela  (fora do Git)
 │   ├── ferramentas/descobrir_ids.py
 │   ├── docs/                      # referência da API e especificação
-│   ├── tests/                     # testes automatizados (37)
+│   ├── tests/                     # testes automatizados (57)
 │   └── README.md                  # manual técnico detalhado do robô
 └── painel/                        # Painel de Automação SULTS
     ├── streamlit_app.py           # entrada do painel e navegação
-    ├── config.py                  # caminhos, nome e versão do projeto
-    ├── app_pages/                 # páginas (Central, Inativação, Chamados...)
+    ├── config.py                  # caminhos (relativos), nome e versão do projeto
+    ├── app_pages/                 # páginas (Central, Criação, Inativação, Chamados...)
     ├── core/                      # integração com o robô, API, regras e marca
+    ├── dados/                     # histórico, fila, base SULTS, regras de cargo (só regras no Git)
     ├── .streamlit/config.toml     # tema com a identidade visual Diniz
-    ├── tests/                     # testes automatizados (5)
+    ├── tests/                     # testes automatizados (7)
     └── README.md                  # manual do painel
+
+Fora da pasta, por definição: a planilha Controle_Acesso_SULTS.xlsx (SharePoint da TI, alimentada pelo
+Power Automate). O painel a lê no caminho sincronizado do OneDrive (variável SULTS_CONTROLE_ACESSO).
 ```
 
 Documentação detalhada: [manual do robô](robo/README.md) · [manual do painel](painel/README.md) ·
@@ -447,20 +460,24 @@ Documentação detalhada: [manual do robô](robo/README.md) · [manual do painel
 ## 13. Testes
 
 ```powershell
+.venv\Scripts\python -m pip install -r requirements-dev.txt   # uma vez (pytest)
+
 # Robô (inclui testes com o Edge em modo headless)
 cd robo
-.venv\Scripts\python -m unittest discover -s tests -t .
+..\.venv\Scripts\python -m unittest discover -s tests -t .
 
 # Painel
 cd ..\painel
-python -m pytest -q tests
+..\.venv\Scripts\python -m pytest -q tests
 ```
 
 | Suíte | Testes | O que cobre |
 |---|---|---|
 | `robo/tests/test_sults_api.py` | 24 | Cliente da API, leitura do CPF, escolha do modo, encerramento e rastreabilidade |
 | `robo/tests/test_revisao.py` | 13 | CPF inválido, fila que não trava, pedido de correção, shadow DOM, "Assumir" na Fila e confirmação "Sim" |
+| `robo/tests/test_abertura_chamados.py` | 20 | Criação de chamado (corpo, sem repetição insegura, 429), mensagem no modelo do formulário, sem duplicar |
 | `painel/tests/test_classificacao.py` | 5 | Classificação dos chamados por assunto e situação |
+| `painel/tests/test_abertura_chamados.py` | 2 | Linhas enviadas ao robô e leitura dos chamados abertos |
 
 ---
 
@@ -508,11 +525,14 @@ timeline
     3.2 : Assumir na Fila com shadow DOM
         : Pedido de correção ao solicitante
         : Painel com modos Teste e Produção
+    3.3 : Abertura de chamados de criação de usuário
+        : Pasta única e ambiente Python único
 ```
 
 | Versão | Destaques |
 |---|---|
-| **3.2** | Correções de produção: leitura do CPF e do "Assumir" dentro dos web components do SULTS; parada imediata para CPF inválido; devolução ao solicitante; fila que não trava. Painel com modos **Teste/Produção**, cartão **Atender** em três escolhas e página **Chamados na SULTS** |
+| **3.3** | **Abertura de chamados "Solicitação de Criação de Usuário"** pela API a partir da planilha (robô e painel), sem duplicar e sem repetição insegura. **Pasta única** `C:\Agentes\Sentinela_Sults` (robô + painel + dados), ambiente Python único, caminhos relativos, atalhos `instalar.bat` / `iniciar_painel.bat` / `executar_robo.bat` e versões de bibliotecas fixas |
+| 3.2 | Correções de produção: leitura do CPF e do "Assumir" dentro dos web components do SULTS; parada imediata para CPF inválido; devolução ao solicitante; fila que não trava. Painel com modos **Teste/Produção**, cartão **Atender** em três escolhas e página **Chamados na SULTS** |
 | 3.1 | Projeto batizado de **Sentinela_Sults** |
 | 3.0 | Modo híbrido API + navegador; encerramento do chamado pela API; código de saída 5 |
 | 2.x | Inativação completa, travas de segurança, modo de teste e rastreabilidade |

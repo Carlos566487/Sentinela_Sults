@@ -11,7 +11,7 @@ Ele funciona como um fluxo do Power Automate Desktop. Abre o **Microsoft Edge**,
 ## Sumário
 
 1. [Visão geral do fluxo](#1-visão-geral-do-fluxo)
-2. [Passo a passo completo (1º ao 32º)](#2-passo-a-passo-completo-1º-ao-32º) · [2.3 Modo API (v3.0)](#23-modo-api-v30)
+2. [Passo a passo completo (1º ao 32º)](#2-passo-a-passo-completo-1º-ao-32º) · [2.3 Modo API (v3.0)](#23-modo-api-v30) · [2.4 Abertura de chamados de criação (v3.3)](#24-abertura-de-chamados-de-criação-de-usuário-v33)
 3. [Regras e travas de segurança](#3-regras-e-travas-de-segurança)
 4. [Requisitos](#4-requisitos)
 5. [Instalação](#5-instalação)
@@ -200,6 +200,57 @@ Edge → login → abre /chamados/interacoes/{id} → "Assumir" → API confirma
 
 ---
 
+## 2.4 Abertura de chamados de criação de usuário (v3.3)
+
+O `abertura_chamados.py` abre na SULTS um chamado **"Solicitação de Criação de Usuário"** para cada pedido de
+primeiro acesso da planilha de controle (Forms → `Controle_Acesso_SULTS.xlsx`). O painel usa o mesmo módulo, na
+página **Criação de usuário › Abrir chamados na SULTS**.
+
+**Endpoint:** `POST /api/v2/chamados/ticket/add`. A resposta traz o código do chamado criado (`{"id": 4127}`).
+
+| Campo da API | Valor usado | Origem |
+|---|---|---|
+| `requesterUserId` | Usuário do robô, ou o solicitante da loja em `COMPANY_TO_ADMIN` | `CRIACAO_SOLICITANTE_ID` / `unidades_sults.csv` |
+| `subject` | `Solicitação de Criação de Usuário · Forms <nº do pedido>` | Fixo + nº do pedido (evita duplicar) |
+| `direction` | `ADMIN_TO_ADMIN` (padrão) ou `COMPANY_TO_ADMIN` | `CRIACAO_DIRECAO` |
+| `messageHtml` | Formulário no mesmo modelo das lojas (ver abaixo) | Planilha |
+| `inboundDepartmentId` | `16` (Tecnologia) | `CRIACAO_DEPARTAMENTO_ID` |
+| `categoryId` | `9` (Solicitação de Criação de Usuário) | `CRIACAO_CATEGORIA_ID` |
+| `assigneeUserId` | Vazio = Fila | `CRIACAO_RESPONSAVEL_ID` |
+| `companyId` | Só em `COMPANY_TO_ADMIN` | `unidades_sults.csv` |
+| `dueDate` | Abertura + N horas, em UTC | `CRIACAO_PRAZO_HORAS` |
+
+**Mensagem:** os mesmos rótulos do formulário das lojas (Nome completo do colaborador, CPF do colaborador,
+Telefone de contato, Cargo / Função, Nome do Diretor Responsável, CNPJ da loja) e a tabela com
+"Qual tipo de visualização o colaborador (a) vai ter acesso?". Todo texto é escapado (`html.escape`).
+
+**Como rodar:**
+
+```powershell
+..\.venv\Scripts\python abertura_chamados.py abrir pedidos.csv          # respeita MODO_TESTE do .env
+..\.venv\Scripts\python abertura_chamados.py aprender-unidades 200      # só para COMPANY_TO_ADMIN
+```
+
+CSV de entrada (`;`, UTF-8): `id_pedido;nome;cpf;telefone;cargo;cnpj;diretor;visao`.
+
+**Garantias:**
+
+- **MODO_TESTE=true:** nada é criado. O resultado traz o corpo que seria enviado, com o CPF mascarado.
+- **Sem chamado duplicado:** antes de criar, confere o registro local (`historico/chamados_abertos.csv`) e os
+  chamados do assunto abertos na SULTS nos últimos 30 dias, pelo título com o nº do pedido.
+- **Sem repetição cega:** na criação, falha de rede ou erro 5XX **não** é repetida automaticamente (o chamado pode
+  ter sido criado). O pedido fica `incerto` e é conferido na SULTS antes de qualquer nova tentativa. O 429 é
+  repetido, porque nele a SULTS recusou sem gravar.
+- **Validação antes de enviar:** nome completo, CPF (dígitos verificadores) e CNPJ com 14 dígitos.
+
+**Registro (`historico/chamados_abertos.csv`):** `data`, `id_pedido`, `chamado`, `situacao` (`aberto`, `incerto`,
+`erro`), `cpf`, `cpf_formatado`, `colaborador`, `cnpj_loja`, `titulo`, `direcao`, `id_execucao`, `detalhe`.
+
+**Resultados possíveis:** `aberto`, `ja_aberto`, `teste`, `invalido`, `incerto` e `erro`. Códigos de saída:
+`0` tudo certo, `1` algum pedido com erro ou incerto, `2` API desligada ou token recusado.
+
+---
+
 ## 3. Regras e travas de segurança
 
 O robô **para sem inativar ninguém** ("parada de segurança", código de saída 3) quando:
@@ -234,16 +285,18 @@ Outras regras:
 
 ## 5. Instalação
 
-1. Copie a pasta do projeto para o computador (ex.: `C:\Agentes\Agente automação inativação usuários`).
-2. Copie `.env.example` para **`.env`** e preencha usuário e senha (veja a seção 6).
-3. Dê dois cliques em **`executar_agente.bat`**. Na primeira vez, ele cria o ambiente `.venv` e instala as dependências.
+O robô fica em `C:\Agentes\Sentinela_Sults\robo`, dentro da pasta única do projeto (junto com o painel).
 
-Instalação manual (opcional, pelo terminal na pasta do projeto):
+1. Clone o repositório em `C:\Agentes` (ou copie a pasta `Sentinela_Sults`).
+2. Na raiz, dê dois cliques em **`instalar.bat`**: ele cria o ambiente Python único (`..\.venv`), instala as
+   dependências do robô e do painel e cria o `robo\.env` a partir do modelo.
+3. Preencha o **`robo\.env`** (veja a seção 6).
+
+Instalação manual (opcional, pelo terminal na raiz `Sentinela_Sults`):
 
 ```bat
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
 **PyCharm:** se aparecer "No Python interpreter configured", clique em **"Create a virtual environment using requirements.txt"**.
@@ -291,7 +344,7 @@ pip install -r requirements.txt
 Escolha um chamado de inativação que esteja **assumido pelo usuário do robô** (ex.: #2694) e rode, na pasta do projeto:
 
 ```bat
-.venv\Scripts\python ferramentas\descobrir_ids.py 2694
+..\.venv\Scripts\python ferramentas\descobrir_ids.py 2694
 ```
 
 A ferramenta só **lê** a API e mostra:
@@ -304,9 +357,9 @@ A ferramenta só **lê** a API e mostra:
 
 ## 7. Como executar
 
-- **Pelo Windows:** dois cliques em `executar_agente.bat`.
+- **Pelo Windows:** dois cliques em `executar_robo.bat` (raiz) ou `robo\executar_agente.bat`.
 - **Pelo PyCharm:** botão direito em `agente_inativacao_sults.py` → **Run**.
-- **Pelo terminal:** `.venv\Scripts\python agente_inativacao_sults.py`
+- **Pelo terminal (na pasta robo):** `..\.venv\Scripts\python agente_inativacao_sults.py`
 
 Cada execução processa **um** chamado de inativação. Se houver vários, rode de novo ou agende (seção 9).
 
@@ -324,7 +377,7 @@ Antes de usar em produção, valide o fluxo completo **sem inativar ninguém**:
 **Primeiro teste do modo API (v3.0):**
 
 1. Preencha `SULTS_API_TOKEN` no `.env` (seção 6.1).
-2. Rode `.venv\Scripts\python ferramentas\descobrir_ids.py 2694`.
+2. Rode `..\.venv\Scripts\python ferramentas\descobrir_ids.py 2694`.
 3. Preencha `SULTS_API_USUARIO_ID` e `SULTS_CATEGORIA_INATIVACAO_ID` no `.env`, com `USAR_API=true`.
 4. Rode com `MODO_TESTE=true` e `FECHAR_CHAMADO=nao`. Confira no log o `0º - Modo ativo: API + navegador`, a lista da API (8º/9º), o "Assumir" confirmado pela API (12º) e a origem do CPF (13º).
 5. Depois, com `MODO_TESTE=false` e `FECHAR_CHAMADO=resolver`, num chamado real: confira no SULTS a interação privada e a situação **Resolvido**.
@@ -335,7 +388,7 @@ Antes de usar em produção, valide o fluxo completo **sem inativar ninguém**:
 
 1. Abra o **Agendador de Tarefas** do Windows → **Criar Tarefa Básica**.
 2. Gatilho: **Diariamente**, repetindo a cada 30 minutos (ou o intervalo desejado).
-3. Ação: **Iniciar um programa** → `executar_agente.bat`. Em "Iniciar em", coloque a pasta do projeto.
+3. Ação: **Iniciar um programa** → `C:\Agentes\Sentinela_Sults\executar_robo.bat`. Em "Iniciar em", coloque `C:\Agentes\Sentinela_Sults`.
 4. No `.env`, use `HEADLESS=true` e `MANTER_NAVEGADOR_ABERTO=false`, para que cada execução termine sozinha.
 
 ---
@@ -410,7 +463,7 @@ Exemplo de log no **modo API**:
 ## 11. Estrutura do projeto
 
 ```
-Agente automação inativação usuários/
+Sentinela_Sults/robo/
 ├── agente_inativacao_sults.py   # o robô (todos os passos)
 ├── sults_api.py                 # (v3.0) cliente da API v2 do SULTS
 ├── ferramentas/
@@ -418,11 +471,10 @@ Agente automação inativação usuários/
 ├── tests/
 │   └── test_sults_api.py        # (v3.0) testes (sem acessar a SULTS): python -m unittest
 ├── docs/API_SULTS.md            # referência da API do SULTS
-├── executar_agente.bat          # atalho para rodar no Windows
+├── executar_agente.bat          # atalho (usa o ..\.venv do projeto)
 ├── requirements.txt             # dependências Python
 ├── .env                         # usuário/senha e parâmetros (NÃO versionar)
 ├── .env.example                 # modelo do .env, sem dados reais
-├── .gitignore                   # ignora .env, .venv, logs, prints
 ├── README.md                    # este documento
 ├── LEIA-ME.md                   # atalho para este README
 ├── logs/                        # criado automaticamente
@@ -529,3 +581,4 @@ Exemplos: `"[title='Unidades']"`, `"button:has-text('Verificar CPF')"`, `"input[
 | **3.0** | **Modo híbrido API + navegador** (`USAR_API`): busca dos chamados pela API v2 (sem 11.2), "Assumir" no navegador com confirmação pela API, CPF pela timeline da API (com a tela como alternativa) e, com a garantia do 29.1, registro da inativação no chamado e fechamento pela API (novos passos 30º e 31º; o antigo 30º virou 32º). Novos: `sults_api.py`, `ferramentas/descobrir_ids.py`, `tests/test_sults_api.py`, variáveis `SULTS_API_*`/`FECHAR_CHAMADO`, colunas `modo`/`origem_cpf`/`interacao_id`/`chamado_fechado` na rastreabilidade e código de saída 5. Sem o token, o modo navegador continua idêntico |
 | 3.1 | Projeto batizado de **Sentinela_Sults**: nome no README, no LEIA-ME, no início do log e na janela do `executar_agente.bat` |
 | 3.2 | **Correções de produção (revisão de 27/11/2026):** leitura do CPF no chamado dentro dos web components da SULTS (shadow DOM), que causava "CPF do colaborador não encontrado"; CPF inválido vindo da API para na hora com mensagem clara (CPF mascarado + "peça a correção"); chamados que pararam vão para o fim da fila e não travam os demais; nova função `pedir_correcao_api` (devolve o chamado como *Aguardando solicitante*, respeita `MODO_TESTE`); testes em `tests/test_revisao.py`. **Passo 12 (Assumir na Fila):** a busca da linha do chamado e do botão "Assumir" (`JS_LINHA_DO_CHAMADO`, `JS_PRIMEIRA_LINHA`) passou a enxergar o shadow DOM, reconhecendo a estrutura real da SULTS (o "Assumir" é `<div class="custom-link btn">` e o nº é `<swc-link href=".../interacoes/N">`), com plano B pela posição do botão na tela (`clicar_assumir_por_posicao` / `botao_ou_texto`) e confirmação pela API em até 5 tentativas (erro do chamado #3088). Passos 15º a 29º **sem alteração** |
+| 3.3 | **Abertura de chamados de criação de usuário** pela API (`abertura_chamados.py`, `POST /chamados/ticket/add`): um chamado "Solicitação de Criação de Usuário" por pedido da planilha, no modelo do formulário das lojas; sem duplicar (título com o nº do pedido + registro `historico/chamados_abertos.csv`); criação sem repetição automática em falha de rede/5XX (`ApiResultadoIncerto`); variáveis `CRIACAO_*`; testes em `tests/test_abertura_chamados.py`. Passos 15º a 29º **sem alteração** |

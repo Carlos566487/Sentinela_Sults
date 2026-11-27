@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Executor do robô de inativação para uma lista de CPFs conferidos no painel.
 
-Roda com o Python do .venv do robô (onde estão Playwright e python-dotenv):
+Roda com o Python do .venv do projeto (onde estão Playwright e python-dotenv):
 
-    <agente>\\.venv\\Scripts\\python.exe runner_inativacao.py <pasta_do_agente> <entrada.json>
+    <Sentinela_Sults>\\.venv\\Scripts\\python.exe runner_inativacao.py <pasta_do_agente> <entrada.json>
 
 Reaproveita SEM ALTERAR o agente_inativacao_sults.py: login, passos 15 a 29 (inativar_pessoa),
 travas de segurança (ParadaControlada) e a rastreabilidade em historico/rastreabilidade.csv.

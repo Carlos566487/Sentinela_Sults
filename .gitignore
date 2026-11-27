@@ -20,3 +20,8 @@ __pycache__/
 .pytest_cache/
 .idea/
 .vscode/
+
+# Gerado pelo robô (códigos das lojas na SULTS)
+robo/unidades_sults.csv
+# Trava de execução do painel
+painel/dados/robo.lock

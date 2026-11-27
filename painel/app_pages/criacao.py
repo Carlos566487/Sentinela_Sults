@@ -5,7 +5,8 @@ import streamlit as st
 
 import config
 from core import armazenamento as arm
-from core import fontes, regras, sults, ui
+from core import abertura_chamados as abertura
+from core import fontes, regras, robo_inativacao as robo, sults, ui
 from core import validacao as v
 
 resp, origem = fontes.respostas()
@@ -14,6 +15,7 @@ unid = fontes.unidades()
 regras_cargo = arm.ler_regras()
 pedidos = regras.enriquecer_pedidos(resp, base, unid)
 cli = sults.cliente()
+chamados_abertos = abertura.chamado_por_pedido()  # {id do pedido: nº do chamado na SULTS}
 
 st.session_state.setdefault("criacao_ver", 0)
 
@@ -103,6 +105,151 @@ def dialogo_lote(lote: pd.DataFrame):
         st.rerun()
 
 
+# ------------------------------------------------------------------ abrir chamados na SULTS (API)
+RESULT_ICONES = abertura.SITUACOES
+
+
+def secao_abrir_chamados(pedidos_prontos: pd.DataFrame):
+    """Um chamado 'Solicitação de Criação de Usuário' por pedido pronto, no formato do formulário das lojas."""
+    ok_robo, info_robo = abertura.disponivel()
+    cfg_api = robo.config_robo() if ok_robo else {"api_ok": False, "motivo": info_robo}
+    cfg = abertura.configuracao() if ok_robo else {}
+    with st.container(border=True):
+        topo = st.container(horizontal=True, vertical_alignment="center")
+        topo.markdown("#### :material/confirmation_number: Abrir chamados na SULTS")
+        st.caption("Abre um chamado **Solicitação de Criação de Usuário** por pedido, no mesmo formato do formulário "
+                   "das lojas. Pedidos que já têm chamado não são abertos de novo.")
+        if not ok_robo or not cfg_api["api_ok"]:
+            st.info(f"Indisponível: {info_robo if not ok_robo else cfg_api['motivo']}.", icon=":material/link_off:")
+            return
+
+        sem_chamado = pedidos_prontos[~pedidos_prontos["id"].isin(chamados_abertos)]
+        resp_txt = f"usuário {cfg['responsavel']}" if cfg["responsavel"] else "Fila (sem responsável)"
+        st.markdown(
+            f":material/tune: Assunto **{cfg['assunto']}** · Departamento **{cfg['departamento']}** · "
+            f"{abertura.DIRECOES.get(cfg['direcao'], cfg['direcao'])} · Vai para: **{resp_txt}**"
+            + (f" · Prazo: **{cfg['prazo_horas']} h**" if cfg["prazo_horas"] else ""),
+            help="Ajuste no .env do robô: CRIACAO_CATEGORIA_ID, CRIACAO_DEPARTAMENTO_ID, CRIACAO_DIRECAO, "
+                 "CRIACAO_RESPONSAVEL_ID e CRIACAO_PRAZO_HORAS.")
+
+        if sem_chamado.empty:
+            st.success("Todos os pedidos prontos para criar já têm chamado na SULTS.", icon=":material/task_alt:")
+        else:
+            c1, c2 = st.columns([3, 2], gap="medium")
+            with c1:
+                todos = st.toggle(f"Todos os {len(sem_chamado)} pedidos prontos sem chamado", value=True,
+                                  key="cri_ch_todos")
+                tabela = pd.DataFrame({
+                    "Pedido": sem_chamado["id"],
+                    "Colaborador": sem_chamado["nome"].map(v.normalizar_nome),
+                    "Unidade": sem_chamado["unidade"],
+                    "Cargo": sem_chamado["cargo"],
+                    "CPF": sem_chamado["cpf_d"].map(v.mascarar_cpf),
+                }).reset_index(drop=True)
+                if todos:
+                    escolhidos = sem_chamado
+                    st.dataframe(tabela, hide_index=True, height=min(38 + 35 * len(tabela), 260))
+                else:
+                    ev = st.dataframe(tabela, hide_index=True, on_select="rerun", selection_mode="multi-row",
+                                      key=f"cri_ch_sel_{st.session_state.criacao_ver}",
+                                      height=min(38 + 35 * len(tabela), 260))
+                    escolhidos = sem_chamado.reset_index(drop=True).iloc[ev.selection.rows]
+                    st.caption(f"{len(escolhidos)} selecionado(s). Clique nas linhas para escolher.")
+            with c2:
+                modo_ch = st.segmented_control("Modo", ["teste", "real"], default="teste", key="cri_ch_modo",
+                                               format_func={"teste": "Teste", "real": "Produção"}.get,
+                                               help="Teste: mostra o chamado que seria aberto, sem criar nada.") \
+                    or "teste"
+                if modo_ch == "real":
+                    st.badge("Cria chamados de verdade", icon=":material/warning:", color="red")
+                    confirma = st.checkbox("Confirmo a abertura dos chamados na SULTS", key="cri_ch_conf")
+                else:
+                    st.badge("Teste: nada é criado", icon=":material/science:", color="blue")
+                    confirma = True
+                n = len(escolhidos)
+                rotulo = ("Testar " if modo_ch == "teste" else "Abrir ") + (f"{n} chamado(s)" if n else "chamados")
+                tem_op = bool((st.session_state.get("operador") or "").strip())
+                if st.button(rotulo, type="primary", icon=":material/add_task:", width="stretch",
+                             disabled=not (n and confirma and tem_op), key="cri_ch_abrir"):
+                    executar_abertura(escolhidos, modo_ch == "teste")
+                if not tem_op:
+                    st.caption(":material/badge: Informe seu nome em **Operador** para liberar.")
+
+        if cfg["direcao"] == "COMPANY_TO_ADMIN":
+            if st.button("Atualizar códigos das lojas na SULTS", icon=":material/sync:", key="cri_ch_unid",
+                         help="Lê chamados antigos das lojas e anota o código de cada unidade (só leitura)."):
+                with st.spinner("Lendo chamados das lojas…"):
+                    r = abertura.aprender_unidades()
+                (st.success if r.get("ok") else st.error)(
+                    f"{r.get('conhecidas', 0)} lojas conhecidas ({r.get('novas', 0)} novas)." if r.get("ok")
+                    else f"Não foi possível: {r.get('motivo', '')}")
+
+        mostrar_resultado_abertura()
+
+
+def executar_abertura(escolhidos: pd.DataFrame, modo_teste: bool):
+    linhas = abertura.linhas_para_robo(escolhidos, regras_cargo)
+    andamento = st.status(f"{'Testando' if modo_teste else 'Abrindo'} {len(linhas)} chamado(s)…", expanded=True)
+
+    def ao_res(d):
+        if d.get("id_pedido"):
+            icone, titulo = RESULT_ICONES.get(d["situacao"], ("•", d["situacao"]))
+            andamento.markdown(f"{icone} Pedido **{d['id_pedido']}** · {titulo}"
+                               + (f" · chamado **#{d['chamado']}**" if d.get("chamado") else ""))
+
+    _log, res, fim = abertura.abrir(linhas, modo_teste, ao_res)
+    tratados = [r for r in res if r.get("id_pedido")]
+    falha_geral = next((r for r in res if r.get("ok") is False and not r.get("fim")), None)
+    andamento.update(label=falha_geral["motivo"] if falha_geral and not tratados
+                     else f"Concluído: {len(tratados)} pedido(s)", state="error" if fim.get("codigo") else "complete",
+                     expanded=False)
+    for r in tratados:
+        _, titulo = RESULT_ICONES.get(r["situacao"], ("", r["situacao"]))
+        linha = escolhidos[escolhidos["id"] == r["id_pedido"]]
+        arm.registrar("Criação de usuário", "Abrir chamado na SULTS" + (" (teste)" if modo_teste else ""),
+                      "Sucesso" if r["situacao"] in ("aberto", "ja_aberto", "teste") else "Falha", ui.operador(),
+                      referencia=f"Forms {r['id_pedido']}" + (f" · Chamado {r['chamado']}" if r.get("chamado") else ""),
+                      cpf=v.mascarar_cpf(r.get("cpf", "")), nome=r.get("nome", ""),
+                      cnpj=linha["cnpj_d"].iloc[0] if not linha.empty else "",
+                      detalhe=f"{titulo} · {r.get('detalhe', '')}"[:300])
+    st.session_state.cri_ch_resultado = {"teste": modo_teste, "resultados": tratados,
+                                         "falha": (falha_geral or {}).get("motivo", "") if not tratados else "",
+                                         "log": _log}
+    st.session_state.criacao_ver += 1
+    st.rerun()
+
+
+def mostrar_resultado_abertura():
+    ultimo = st.session_state.get("cri_ch_resultado")
+    if not ultimo:
+        return
+    st.markdown(f"**Resultado {'do teste' if ultimo['teste'] else 'da abertura'}**")
+    if ultimo["falha"]:
+        st.error(f"Não foi possível abrir os chamados: {ultimo['falha']}", icon=":material/error:")
+    res = ultimo["resultados"]
+    if res:
+        st.dataframe(pd.DataFrame([{
+            "": RESULT_ICONES.get(r["situacao"], ("•", ""))[0],
+            "Pedido": r["id_pedido"],
+            "Colaborador": r.get("nome", ""),
+            "Resultado": RESULT_ICONES.get(r["situacao"], ("", r["situacao"]))[1],
+            "Chamado": f"#{r['chamado']}" if r.get("chamado") else "",
+            "Detalhe": r.get("detalhe", ""),
+        } for r in res]), hide_index=True, column_config={"": st.column_config.TextColumn(width="small")})
+        previa = next((r for r in res if r.get("corpo")), None)
+        if previa:
+            with st.expander(f"Prévia do chamado · {previa['corpo']['subject']}", icon=":material/visibility:"):
+                c = previa["corpo"]
+                st.caption(f"Direção {c['direction']} · solicitante {c['requesterUserId']} · assunto "
+                           f"{c.get('categoryId', '—')} · departamento {c.get('inboundDepartmentId', '—')} · "
+                           f"responsável {c.get('assigneeUserId', 'Fila')}" + (f" · unidade {c['companyId']}"
+                                                                                if c.get("companyId") else ""))
+                st.html(c["messageHtml"])
+    if ultimo.get("log"):
+        with st.expander("Registro técnico", icon=":material/terminal:"):
+            st.code("\n".join(ultimo["log"][-200:]), language=None)
+
+
 # ------------------------------------------------------------------ fila
 abertos = pedidos[~pedidos["situacao"].isin(["Concluído", "Recusado"])]
 contagem = abertos.groupby("grupo").size()
@@ -136,6 +283,9 @@ if grupo == "primeiro" and not prontos.empty:
     if st.button(f"Criar {len(prontos)} prontos em lote", type="primary", icon=":material/group_add:"):
         dialogo_lote(prontos)
 
+if grupo == "primeiro":
+    secao_abrir_chamados(pedidos[(pedidos["grupo"] == "primeiro") & (pedidos["situacao"] == "Pronto para criar")])
+
 vista = pd.DataFrame({
     "ID": fila["id"],
     "Recebido": fila["concluido_em"],
@@ -146,6 +296,7 @@ vista = pd.DataFrame({
     "Situação": fila["situacao"],
     "Pendências": fila["pendencias"],
     "Login no SULTS": fila["login_atual"].where(fila["login_atual"] != "", fila["login_criado"]),
+    "Chamado SULTS": fila["id"].map(lambda i: f"#{chamados_abertos[i]}" if i in chamados_abertos else ""),
 }).reset_index(drop=True)
 
 if vista.empty:

@@ -4,10 +4,11 @@ O **Sentinela_Sults** é o projeto de automação dos chamados SULTS da Diniz Fr
 
 | Componente | Onde | Papel |
 |---|---|---|
-| **Painel** (esta pasta) | `Documents\painel-automacao-sults` | Interface web para a equipe operar e acompanhar |
-| **Robô de inativação** | `C:\Agentes\Agente automação inativação usuários` | Executa a inativação na SULTS (API + navegador) |
+| **Painel** (esta pasta) | `C:\Agentes\Sentinela_Sults\painel` | Interface web para a equipe operar e acompanhar |
+| **Robô** | `C:\Agentes\Sentinela_Sults\robo` | Inativa, abre e encerra chamados na SULTS (API + navegador) |
 
-Versão do produto: **3.2**. O nome, o componente e a versão exibidos no painel ficam em `config.py` (`NOME_PROJETO`, `NOME_COMPONENTE`, `VERSAO`).
+Os dois ficam na mesma pasta do projeto (`C:\Agentes\Sentinela_Sults`) e usam o mesmo ambiente Python (`.venv` na
+raiz). Versão do produto: **3.3**. O nome, o componente e a versão exibidos no painel ficam em `config.py` (`NOME_PROJETO`, `NOME_COMPONENTE`, `VERSAO`).
 
 Painel web interno (Streamlit) para os três fluxos de chamados do SULTS:
 **Criação de usuário**, **Inativação de usuário** e **Criação de acessos via planilha**.
@@ -15,9 +16,9 @@ Painel web interno (Streamlit) para os três fluxos de chamados do SULTS:
 ## Como rodar
 
 ```powershell
-cd C:\Users\CarlosSouza\Documents\painel-automacao-sults
-python -m pip install -r requirements.txt
-python -m streamlit run streamlit_app.py
+cd C:\Agentes\Sentinela_Sults
+.\instalar.bat          # uma vez: cria o .venv único (robô + painel)
+.\iniciar_painel.bat    # abre o painel
 ```
 
 Abre em http://localhost:8501. Informe seu nome em **Operador** (barra lateral) antes de executar ações.
@@ -57,10 +58,28 @@ Função: `core.robo_inativacao.chamados_sults(departamento="Tecnologia")` (use 
 A regra de classificação fica em `core/classificacao_chamados.py` (`classificar_chamados`), com testes em
 `tests/test_classificacao.py` (`python -m unittest discover -s tests`).
 
+## Abertura de chamados de criação de usuário (SULTS)
+
+Na página **Criação de usuário**, fila *Primeiro acesso*, o cartão **Abrir chamados na SULTS** abre um chamado
+**"Solicitação de Criação de Usuário"** (assunto 9, departamento Tecnologia 16) para cada pedido *Pronto para criar*
+que ainda não tem chamado. Quem cria é o robô (`abertura_chamados.py`, pela API v2); o token não passa pelo painel.
+
+1. Escolha **todos** os pedidos prontos sem chamado ou desligue a chave e selecione as linhas.
+2. Escolha o **Modo**: **Teste** (mostra a prévia do chamado, nada é criado) ou **Produção** (com confirmação).
+3. Clique em **Testar/Abrir N chamado(s)**. O resultado mostra cada pedido com o nº do chamado criado.
+
+- A mensagem segue o formulário das lojas (nome, CPF, telefone, cargo, diretor, CNPJ e visão), então o chamado é lido
+  pelas mesmas rotinas do robô.
+- Sem duplicar: o título leva o nº do pedido (`· Forms 38`) e o robô confere o registro e a SULTS antes de criar.
+- A tabela da fila ganha a coluna **Chamado SULTS** com o nº do chamado aberto.
+- Direção, responsável e prazo são configurados no `.env` do robô (`CRIACAO_*`). Em `COMPANY_TO_ADMIN` (em nome da
+  loja), o botão **Atualizar códigos das lojas na SULTS** aprende o código de cada unidade a partir de chamados antigos.
+- Cada abertura vai para o **Histórico** do painel (ação *Abrir chamado na SULTS*).
+
 ## Robô de inativação (integrado)
 
-A página **Inativação de usuário** usa o robô em `C:\Agentes\Agente automação inativação usuários`
-(variável `SULTS_AGENTE_INATIVACAO_DIR` para mudar), em processo separado, com o `.venv` e o `.env` dele.
+A página **Inativação de usuário** usa o robô da pasta `..\robo` (variável `SULTS_AGENTE_INATIVACAO_DIR` para
+mudar), em processo separado, com o `.venv` único do projeto e o `.env` do robô.
 
 **Topo da página:** situação do robô (instalado, login, API, livre/trabalhando) e o **Modo de execução**:
 
@@ -111,6 +130,7 @@ core/validacao.py       CPF, CNPJ, telefone, nome, sugestão de login
 core/armazenamento.py   CSVs do painel
 core/sults.py           cliente simulado e ponto de encaixe do robô
 core/robo_inativacao.py integração com o robô (trava, tempo máximo, linguagem do operador)
+core/abertura_chamados.py abertura de chamados de criação de usuário (via robô/API)
 core/runner_*.py        executores que rodam com o Python do robô (API, chamados, CPFs conferidos)
 app_pages/              Central, Criação, Inativação, Planilha, Histórico, Fontes e regras
 ```

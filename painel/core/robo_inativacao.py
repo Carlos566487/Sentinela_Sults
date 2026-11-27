@@ -1,6 +1,6 @@
-"""Integração do painel com o robô de inativação existente (C:\\Agentes\\...).
+"""Integração do painel com o robô (pasta robo/ do Sentinela_Sults).
 
-O robô roda em processo separado, com o Python do .venv dele e o .env dele.
+O robô roda em processo separado, com o .venv único do projeto e o .env do robô.
 Os eventos chegam linha a linha para o painel exibir o andamento ao vivo.
 
 Proteções de produção:
@@ -58,8 +58,8 @@ class RoboOcupado(RuntimeError):
 
 
 # ---------------------------------------------------------------------------- configuração
-def config_robo() -> dict:
-    """Configuração lida do .env do robô. O TOKEN nunca sai daqui: só se está preenchido."""
+def ler_env_robo() -> dict:
+    """Valores do .env do robô, SEM o token (que nunca sai do robô)."""
     valores = {}
     arq = config.AGENTE_INATIVACAO_DIR / ".env"
     try:
@@ -70,6 +70,14 @@ def config_robo() -> dict:
                 valores[chave.strip()] = valor.strip().strip('"').strip("'")
     except OSError:
         pass
+    for segredo in ("SULTS_API_TOKEN", "SULTS_SENHA"):  # só interessa saber se está preenchido
+        valores[segredo] = "***" if valores.get(segredo) else ""
+    return valores
+
+
+def config_robo() -> dict:
+    """Configuração lida do .env do robô. O TOKEN nunca sai daqui: só se está preenchido."""
+    valores = ler_env_robo()
     token_ok = bool(valores.get("SULTS_API_TOKEN"))
     usuario, categoria = valores.get("SULTS_API_USUARIO_ID", ""), valores.get("SULTS_CATEGORIA_INATIVACAO_ID", "")
     usar_api = valores.get("USAR_API", "false").lower() == "true"
@@ -101,7 +109,7 @@ def disponivel() -> tuple[bool, str]:
     if not (pasta / ".env").exists():
         return False, f"Arquivo .env do robô não encontrado em {pasta}"
     if not config.AGENTE_PYTHON.exists():
-        return False, "Ambiente .venv do robô não encontrado: rode executar_agente.bat uma vez"
+        return False, "Ambiente Python do projeto não encontrado: rode instalar.bat na pasta Sentinela_Sults"
     return True, str(pasta)
 
 

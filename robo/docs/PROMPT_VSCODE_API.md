@@ -2,7 +2,7 @@ Você vai evoluir um robô RPA em Python que já está funcionando. Leia tudo an
 
 ## Contexto
 
-Projeto: `C:\Agentes\Agente automação inativação usuários`
+Projeto: `C:\Agentes\Sentinela_Sultsobo` (antes: pasta própria do robô)
 - `agente_inativacao_sults.py`: robô Playwright (Microsoft Edge) que trata chamados "Solicitação:Solicitação de inativação de Usuário" no sistema SULTS (https://oticasdiniz.sults.com.br). Ele é executado pelo `executar_agente.bat`.
 - `README.md`: documentação completa, com os passos 1º a 30º.
 - `docs/API_SULTS.md`: referência da API do SULTS (leia antes de codificar).

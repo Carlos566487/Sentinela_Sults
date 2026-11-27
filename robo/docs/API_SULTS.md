@@ -1,6 +1,6 @@
 # API do SULTS: referência organizada
 
-Material de apoio do projeto **Agente automação inativação usuários**. Ele organiza os trechos de documentação recebidos (Partes 1, 2 e 3) e as páginas oficiais relacionadas, consultadas em 24/11/2026 em `https://developers.sults.com.br`.
+Material de apoio do projeto **Sentinela_Sults** (robô). Ele organiza os trechos de documentação recebidos (Partes 1, 2 e 3) e as páginas oficiais relacionadas, consultadas em 24/11/2026 em `https://developers.sults.com.br`.
 
 > **Resumo para este projeto:** a API v2 consegue **encontrar** os chamados de inativação, **registrar interações** e **concluir** o chamado. A API **não** tem endpoint para **inativar pessoa**, nem para **assumir** chamado. Por isso, os passos de inativação (15º a 29º) continuam no navegador.
 

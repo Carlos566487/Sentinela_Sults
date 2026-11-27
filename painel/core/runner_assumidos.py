@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Atende os chamados de "Solicitação de inativação de Usuário" (painel -> robô).
 
-Roda com o Python do .venv do robô:
+Roda com o Python do .venv do projeto:
 
-    <agente>\\.venv\\Scripts\\python.exe runner_assumidos.py <pasta_do_agente> [ler | processar] [limite] [fila]
+    <Sentinela_Sults>\\.venv\\Scripts\\python.exe runner_assumidos.py <pasta_do_agente> [ler | processar] [limite] [fila]
 
 COM a API do SULTS ligada no .env do robô (caminho principal: mais rápido e imune a mudanças de tela):
   1. Lista pela API os chamados de inativação abertos: primeiro os já assumidos (Recebido) e, com o
