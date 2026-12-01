@@ -46,8 +46,7 @@ Diniz Franchising · Tecnologia da Informação
 
 O **Sentinela_Sults** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"** abertos no
 SULTS da Óticas Diniz. Ele encontra o chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS,
-**confere o resultado** e só então registra a resposta e encerra o chamado. Também **abre os chamados
-"Solicitação de Criação de Usuário"** a partir dos pedidos da planilha de controle.
+**confere o resultado** e só então registra a resposta e encerra o chamado. 
 
 Tudo fica em **uma única pasta** (`C:\Agentes\Sentinela_Sults`, que é também a cópia deste repositório), com um
 ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
