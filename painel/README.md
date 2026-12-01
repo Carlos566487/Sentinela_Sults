@@ -8,10 +8,10 @@ O **Sentinela_Sults** é o projeto de automação dos chamados SULTS da Diniz Fr
 | **Robô** | `C:\Agentes\Sentinela_Sults\robo` | Inativa, abre e encerra chamados na SULTS (API + navegador) |
 
 Os dois ficam na mesma pasta do projeto (`C:\Agentes\Sentinela_Sults`) e usam o mesmo ambiente Python (`.venv` na
-raiz). Versão do produto: **3.3**. O nome, o componente e a versão exibidos no painel ficam em `config.py` (`NOME_PROJETO`, `NOME_COMPONENTE`, `VERSAO`).
+raiz). Versão do produto: **3.8**. O nome, o componente e a versão exibidos no painel ficam em `config.py` (`NOME_PROJETO`, `NOME_COMPONENTE`, `VERSAO`).
 
 Painel web interno (Streamlit) para os três fluxos de chamados do SULTS:
-**Criação de usuário**, **Inativação de usuário** e **Criação de acessos via planilha**.
+**Cadastro de colaboradores** (Planilha 1 e Planilha 2) e **Inativação de usuário**.
 
 ## Como rodar
 
@@ -58,28 +58,129 @@ Função: `core.robo_inativacao.chamados_sults(departamento="Tecnologia")` (use 
 A regra de classificação fica em `core/classificacao_chamados.py` (`classificar_chamados`), com testes em
 `tests/test_classificacao.py` (`python -m unittest discover -s tests`).
 
-## Abertura de chamados de criação de usuário (SULTS)
+## Cadastro de colaboradores (Planilha 1, Planilha 2 ou as duas)
 
-Na página **Criação de usuário**, fila *Primeiro acesso*, o cartão **Abrir chamados na SULTS** abre um chamado
-**"Solicitação de Criação de Usuário"** (assunto 9, departamento Tecnologia 16) para cada pedido *Pronto para criar*
-que ainda não tem chamado. Quem cria é o robô (`abertura_chamados.py`, pela API v2); o token não passa pelo painel.
+Página **Cadastro de colaboradores** (substitui *Criação de usuário* e *Acessos via planilha*). No topo, **Fontes do
+cadastro** permite escolher uma ou as duas planilhas:
 
-1. Escolha **todos** os pedidos prontos sem chamado ou desligue a chave e selecione as linhas.
-2. Escolha o **Modo**: **Teste** (mostra a prévia do chamado, nada é criado) ou **Produção** (com confirmação).
-3. Clique em **Testar/Abrir N chamado(s)**. O resultado mostra cada pedido com o nº do chamado criado.
+| Fonte | De onde vem | Identificação |
+|---|---|---|
+| **Planilha 1** | Pedidos do Forms (`Controle_Acesso_SULTS.xlsx`, aba *Respostas Forms*, espelhada na aba *Pedidos*) | `Forms 38` |
+| **Planilha 2** | *Planilha para Preenchimento SULTS* enviada pelo diretor no chamado *Solicitação de Criação de Acessos Via Planilha*. Na aba **Receber planilha**, informe o nº do chamado e escolha o arquivo; o painel mostra a prévia (linhas, pendências por linha) e só grava ao confirmar: ele fica em `dados/planilhas_chamados/` (fora do git) | `Chamado 4567 · linha 3` |
 
-- A mensagem segue o formulário das lojas (nome, CPF, telefone, cargo, diretor, CNPJ e visão), então o chamado é lido
-  pelas mesmas rotinas do robô.
-- Sem duplicar: o título leva o nº do pedido (`· Forms 38`) e o robô confere o registro e a SULTS antes de criar.
-- A tabela da fila ganha a coluna **Chamado SULTS** com o nº do chamado aberto.
-- Direção, responsável e prazo são configurados no `.env` do robô (`CRIACAO_*`). Em `COMPANY_TO_ADMIN` (em nome da
-  loja), o botão **Atualizar códigos das lojas na SULTS** aprende o código de cada unidade a partir de chamados antigos.
-- Cada abertura vai para o **Histórico** do painel (ação *Abrir chamado na SULTS*).
+**Senha provisória (v3.7, padrão da Planilha 2):** `DF@<ano>#` + as 4 primeiras letras do **primeiro nome**, em
+minúsculas e sem acento (ex.: Maria da Silva → `DF@2026#mari`; João → `DF@2026#joao`; Ana Lucia → `DF@2026#ana`). É a
+mesma regra da fórmula da coluna SENHA da planilha, sem os defeitos dela (acentos e espaço no fim). As colunas de senha
+da planilha são ignoradas e recalculadas. O prefixo fica em `config.SENHA_PREFIXO` (variável `SULTS_SENHA_PREFIXO`).
+⚠️ A senha é previsível para quem conhece o padrão: oriente a troca no primeiro acesso.
+
+**Planilha única de cadastros (v3.7):** `dados/Cadastros_SULTS.xlsx` (fora do git; outra pasta pela variável
+`SULTS_PLANILHA_CADASTROS`). Cada cadastro concluído em **Produção** vira uma linha, chave = pedido (`38`,
+`CH4567-L3`): origem, chamados do colaborador e do diretor, nome, CPF, celular, CNPJ, unidade, cargo, login, e-mail,
+**senha provisória**, e-mail no cPanel, datas e operador. Repetir a conclusão atualiza a linha (não duplica) e mantém a
+data do primeiro cadastro. A edição é no lugar: colunas e formatação criadas pela equipe são preservadas. Se a planilha
+estiver aberta no Excel, as linhas ficam em `dados/cadastros_pendentes.json` e entram ao fechar (ao reabrir a página ou
+pelo botão *Gravar pendentes*). A aba *Planilha de cadastros* mostra os registros, com busca, senhas ocultas por padrão e download.
+
+**Tela (v3.8):** no topo, um quadro com as origens dos pedidos e os modos (cadastro e chamados, cada um com o efeito
+numa linha curta). Abaixo, quatro abas: **Fila de cadastro** (passos 1 a 3 e a conferência de cada pedido),
+**Receber planilha** (envio com prévia e confirmação + planilhas em atendimento com barra de progresso),
+**Gerar e-mails** e **Planilha de cadastros**. Os botões de ação só liberam com o nome em *Operador*.
+
+**Gerar e-mails (v3.8):** cria caixas `login@franquias.oticasdiniz.com.br` no cPanel para pessoas que não estão nas
+planilhas (não cria usuário na SULTS nem abre chamado). Digite um nome por linha; login e senha em branco seguem o padrão
+(login sugerido sem conflito com a SULTS e o cPanel; senha `DF@<ano>#` + 4 letras). Modo **Teste** só confere;
+**Produção** cria pelo robô (`abertura_chamados.py criar-emails`) e registra na planilha de cadastros com pedido
+`EM-<login>` e origem *E-mail avulso*. A senha só aparece na tela e na planilha de cadastros, nunca em log.
+
+**Cadastrar sem chamado (v3.8):** no quadro *2 e 3 · Cadastrar e concluir*, o seletor **Chamado do colaborador**
+tem duas opções: *Exigir chamado aberto* (padrão) e *Cadastrar sem chamado*. Com a segunda, quem ainda não tem o
+chamado do passo 1 pode ser concluído em lote (botão *Concluir N cadastro(s)*, com a tabela para marcar quem entra) ou
+individualmente (*Concluir cadastro (sem chamado)* na conferência do pedido). O robô cria o e-mail, informa o diretor
+(Planilha 2), grava o status *Cadastrado* e a linha na planilha de cadastros, e registra `sem_chamado` no histórico de
+chamados; só não há chamado do colaborador para concluir. Quem já tem chamado continua tendo o chamado concluído. O
+cadastro pela API também deixa de exigir o chamado quando a opção está ligada.
+
+**Chamado do diretor (v3.8):** publicar nome, login e senha no chamado do diretor deixou de ser obrigatório. No
+quadro *2 e 3*, o seletor **Chamado do diretor (Planilha 2)** vem em *Não publicar acesso* (padrão): o diretor não
+recebe a senha, a equipe a entrega ao colaborador (a tabela aparece no resultado da conclusão e os dados ficam na
+planilha de cadastros). *Publicar acesso* envia a interação pública com a situação **Em andamento** (a SULTS recusa
+interação pública sem situação: "Necessário informar situação para interação pública"). Nos dois casos o resumo final,
+sem senhas, conclui o chamado do diretor. Se uma conclusão parar depois de criar o e-mail, o painel reaproveita o login
+da caixa já criada para aquele pedido, e o robô recusa um login diferente.
+
+**Cadastro da pessoa na SULTS: pela tela ou pela API (v3.8):** em *Cadastro da pessoa na SULTS*, fora do Manual,
+escolha **Pela tela** ou **Pela API**.
+- **Pela tela** (`robo/cadastro_tela.py`): o robô abre o Edge **com janela** (a SULTS recusa navegador sem janela com
+  "Requisição inválida"), entra com `SULTS_USUARIO`/`SULTS_SENHA`, confirma o login e cadastra pessoa, loja, cargo,
+  login, senha provisória e visão. **Mapeado em 29/11/2026** (gravação + prints em `docs/telas/Cadastro_Colaboradores`):
+  + Nova Pessoa > CPF > Verificar CPF > Nome, Email, Celular > Empresa (busca pelo CNPJ da loja) > Qualificação >
+  Cargo > Visão > Usuário do Login > Senha manual > Salvar. Os dados vêm da fila (planilhas); a visão e a qualificação
+  vêm das regras de cargo. O cargo da planilha é casado com a lista da SULTS ("Vendedora" = "Vendedor (a)"); se não
+  houver um único cargo parecido, a linha volta como "Dados a corrigir". CPF que já existe na SULTS não é alterado
+  (volta como pendência, com nome e código). No Teste, preenche a tela e não salva. A SULTS envia à pessoa, no e-mail
+  corporativo, o login e a senha. Se a tela mudar, grave de novo com `robo/ferramentas/gravar_tela_cadastro.bat`.
+- **Pela API** (`robo/cadastro_colaboradores.py`): cria só a pessoa. Depende do módulo Empresas liberado no token (em
+  29/11/2026 respondia 502/404).
+- No **Manual**, a equipe cria tudo na SULTS e o *Concluir* só registra (e-mail, status e planilha). O *Concluir* não
+  cria a pessoa na SULTS.
+- **Travas (29/11/2026):** em Teste/Produção o *Concluir* só aceita quem o robô já criou na SULTS (tem id da pessoa);
+  a ordem é 1) *Cadastrar N pela tela* (botão principal) e 2) *Concluir*. No diálogo do lote, cada pessoa tem uma caixa
+  *Cadastrar* (em Produção começa desmarcada) e um filtro por chamado. Ao receber planilha, CPF que já está em outro
+  pedido (planilha de diretor, Forms ou planilha de cadastros) bloqueia o recebimento, para não gerar um segundo login
+  e uma segunda caixa de e-mail.
+
+**Processo de cada colaborador (as duas planilhas):**
+
+1. **Abrir o chamado** *Solicitação de Criação de Usuário* antes do cadastro (um por colaborador; título `· Forms 38`
+   ou `· Chamado 4567 L3`).
+2. **Cadastrar** a pessoa e o login na SULTS: na tela da SULTS (modo **Manual**) ou, quando o módulo Empresas for
+   liberado, pela API (**Teste**/**Produção**). Login e visão continuam sendo feitos na SULTS.
+3. **Concluir o cadastro** (por pedido ou em lote, com login e senha provisória): com o cPanel configurado, o robô
+   **cria a caixa `login@franquias.oticasdiniz.com.br` com a mesma senha provisória da SULTS**; depois publica o login
+   no chamado do colaborador e o conclui. Na **Planilha 1** a senha aparece na tela (resposta sugerida ou lista) para
+   a equipe enviar ao colaborador. Em Produção, o cadastro entra na **planilha única de cadastros**. Na **Planilha 2** ele também publica no chamado do diretor, em **interação pública**, nome,
+   login, senha provisória e o nº do chamado do colaborador.
+4. **Chamado do diretor:** quando todas as linhas da planilha têm desfecho (cadastrado, já possuía usuário ou
+   recusado), o robô publica o resumo (sem senhas e sem CPF) e conclui o chamado do diretor. O botão *Concluir chamado
+   do diretor* faz o mesmo manualmente.
+
+**Modos:**
+
+| Seletor | Opções |
+|---|---|
+| **Cadastro na SULTS** | **Manual** (cadastro na tela da SULTS) · **Teste** (o robô valida pela API, nada é criado) · **Produção** (cadastra a pessoa pela API v2) |
+| **Chamados na SULTS** | **Teste** (prévia, nada é enviado e o status não muda) · **Produção** (abre e conclui chamados de verdade) |
+
+**Dados usados no cadastro pela API** (decisão de 28/11/2026):
+
+| Campo da API | Origem |
+|---|---|
+| Nome, CPF, celular | Planilha 1 ou Planilha 2 |
+| E-mail | **Só o corporativo** `login@franquias.oticasdiniz.com.br` |
+| Loja (`companyId`) | CNPJ da loja → coluna **Unidade ID** da Base SULTS |
+| Cargo (`jobTitleId`) | Cargo → **Código do cargo na SULTS** em *Fontes e regras* |
+| Vínculo | Qualificação da Planilha 2 ou da regra do cargo: Funcionário → `EMPLOYEE`, Proprietário → `OWNER`, Terceirizado → `CONTRACTOR` |
+
+- Sem duplicar: chamados pelo título e pelo registro `robo/historico/chamados_abertos.csv`; avisos e conclusões dos
+  chamados dos diretores em `robo/historico/chamados_origem.csv` (nenhum dos dois guarda senha).
+- **E-mail no cPanel** (`CPANEL_FRANQUIAS_*` no `.env` do robô): antes de criar, o robô confere se o login está
+  livre no cPanel (login de outra pessoa bloqueia); o botão *Atualizar e-mails* lê as caixas existentes para o painel
+  sugerir logins livres. Caixas criadas ficam em `robo/historico/caixas_email.csv` (sem senha). Sem as variáveis, o
+  cadastro segue sem criar e-mail.
+- **Pré-requisito do cadastro pela API:** o módulo Empresas precisa ser liberado pela SULTS para a rede (em 28/11/2026
+  ele respondia 502). Até lá use o modo **Manual**.
+- Direção, responsável e prazo dos chamados ficam no `.env` do robô (`CRIACAO_*`).
+- Tudo vai para o **Histórico** do painel (fluxo *Cadastro de colaboradores*).
 
 ## Robô de inativação (integrado)
 
 A página **Inativação de usuário** usa o robô da pasta `..\robo` (variável `SULTS_AGENTE_INATIVACAO_DIR` para
 mudar), em processo separado, com o `.venv` único do projeto e o `.env` do robô.
+
+**Conferir o nome (01/12/2026):** ao lado do Modo de execução há a chave *Conferir o nome do colaborador*. Ligada, o robô compara o nome do chamado com o da SULTS e para se forem diferentes. Desligada, inativa **só pelo CPF**: o painel passa `CONFERIR_NOME=false` ao robô só naquela execução (o `.env` não muda; ele define o padrão da chave), o aviso "Nome diferente do cadastro" some da lista e o histórico anota "só pelo CPF (nome não conferido)".
+
+**Aguardando solicitante (01/12/2026):** a chave *Incluir chamados "Aguardando solicitante"* (só com a API) faz a lista e o robô tratarem também os chamados devolvidos ao solicitante. A tabela ganhou a coluna **Status**. Se o solicitante respondeu com o CPF, vale o da resposta mais recente (pré-checagem "Pronto (CPF da resposta do solicitante)"). Se ainda não respondeu, a pré-checagem avisa "ainda sem CPF na resposta", e o robô usa o CPF do formulário. O padrão vem de `INCLUIR_AGUARDANDO_SOLICITANTE` no `.env` do robô.
 
 **Topo da página:** situação do robô (instalado, login, API, livre/trabalhando) e o **Modo de execução**:
 
@@ -131,6 +232,9 @@ core/armazenamento.py   CSVs do painel
 core/sults.py           cliente simulado e ponto de encaixe do robô
 core/robo_inativacao.py integração com o robô (trava, tempo máximo, linguagem do operador)
 core/abertura_chamados.py abertura de chamados de criação de usuário (via robô/API)
+core/cadastro_colaboradores.py cadastro real de colaboradores (via robô/API, módulo Empresas)
+core/planilha_diretor.py    Planilha 2: planilhas recebidas dos diretores e senha provisória
+core/planilha_cadastros.py  Planilha única de cadastros executados (Cadastros_SULTS.xlsx)
 core/runner_*.py        executores que rodam com o Python do robô (API, chamados, CPFs conferidos)
 app_pages/              Central, Criação, Inativação, Planilha, Histórico, Fontes e regras
 ```

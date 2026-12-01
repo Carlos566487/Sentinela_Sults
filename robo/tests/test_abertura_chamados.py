@@ -241,12 +241,87 @@ class TestAbrirChamados(unittest.TestCase):
             self.assertEqual(r["situacao"], "teste")
             self.assertEqual((r["corpo"]["companyId"], r["corpo"]["requesterUserId"]), (618, 71))
 
+    def test_planilha_abre_em_nome_do_diretor_na_unidade_administrativa(self):
+        class ApiComOrigem(ApiDeAbertura):
+            def listar_chamados(self, **f):
+                if f.get("id") == 4567:
+                    return [{"id": 4567, "requesterUser": {"id": 300, "name": "Diretor Exemplo"}}]
+                return []
+        planilha = PEDIDO | {"id_pedido": "CH4567-L3", "diretor": ""}
+        with mock.patch.object(ac, "DIRECAO", "COMPANY_TO_ADMIN"), \
+                mock.patch.object(ac, "PLANILHA_SOLICITANTE_ID", "428"), \
+                mock.patch.object(ac, "PLANILHA_UNIDADE_ID", "1080"):
+            api = ApiComOrigem()
+            [r] = ac.abrir_chamados([planilha], api, modo_teste=False)  # loja fora do mapa: não importa
+            self.assertEqual(r["situacao"], "aberto")
+            kw = api.criados[0]
+            self.assertEqual((kw["solicitante_id"], kw["unidade_id"], kw["direcao"]), (428, 1080, "COMPANY_TO_ADMIN"))
+            self.assertIn("DIRETOR EXEMPLO", kw["mensagem_html"])  # nome vindo do chamado de origem
+            self.assertTrue(kw["titulo"].endswith("· Chamado 4567 L3"))
+            # pedido do Forms continua exigindo a unidade da loja
+            [r2] = ac.abrir_chamados([PEDIDO], api, modo_teste=True)
+            self.assertEqual(r2["situacao"], "invalido")
+
+    def test_planilha_sem_configuracao_segue_como_forms(self):
+        planilha = PEDIDO | {"id_pedido": "CH4567-L3", "diretor": "Fulano Diretor"}
+        with mock.patch.object(ac, "PLANILHA_SOLICITANTE_ID", ""), mock.patch.object(ac, "PLANILHA_UNIDADE_ID", ""):
+            corpo = ac.corpo_do_pedido(planilha, {})
+        self.assertEqual((corpo["requesterUserId"], corpo["direction"]), (57, "ADMIN_TO_ADMIN"))
+        self.assertNotIn("companyId", corpo)
+
     def test_erro_de_validacao_da_api_e_registrado(self):
         def recusa(**k):
             raise sults_api.ApiErroValidacao("POST ...: 400 categoryId inválido", 400)
         [r] = ac.abrir_chamados([PEDIDO], ApiDeAbertura(criar=recusa), modo_teste=False)
         self.assertEqual(r["situacao"], "erro")
         self.assertEqual(ac.ultimo_registro("1001")["situacao"], "erro")
+
+
+class TestUnidades(unittest.TestCase):
+    """Mapa CNPJ -> unidade da SULTS (COMPANY_TO_ADMIN): chamados aprendidos + Base SULTS."""
+
+    def test_cnpj_valido(self):
+        self.assertTrue(ac.cnpj_valido("11.222.333/0001-81"))
+        for ruim in ("99999999999999", "11222333000182", "123", ""):
+            self.assertFalse(ac.cnpj_valido(ruim))
+
+    def test_base_vence_o_chamado_e_cnpj_invalido_sai(self):
+        aprendidas = {"11222333000181": {"cnpj": "11222333000181", "unidade_id": "717", "solicitante_id": "900"},
+                      "99999999999999": {"cnpj": "99999999999999", "unidade_id": "1080", "solicitante_id": "901"},
+                      "11444777000161": {"cnpj": "11444777000161", "unidade_id": "50", "solicitante_id": "902"}}
+        base = {"11222333000181": {"unidade_id": "1075", "nome_unidade": "Loja A"},
+                "11444777000161": {"unidade_id": "50", "nome_unidade": "Loja B"}}
+        u = ac.juntar_unidades(aprendidas, base)
+        self.assertNotIn("99999999999999", u)
+        self.assertEqual((u["11222333000181"]["unidade_id"], u["11222333000181"]["solicitante_id"]), ("1075", ""))
+        self.assertEqual((u["11444777000161"]["unidade_id"], u["11444777000161"]["solicitante_id"]), ("50", "902"))
+
+    def test_le_a_exportacao_pessoas(self):
+        from openpyxl import Workbook
+        with tempfile.TemporaryDirectory() as d:
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["Unidade ID", "Unidade", "CNPJ", "Nome"])
+            ws.append(["1075", "Loja A", "11.222.333/0001-81", "Pessoa 1"])
+            ws.append(["1075", "Loja A", "11.222.333/0001-81", "Pessoa 2"])
+            ws.append(["1080", "Teste", "99.999.999/9999-99", "Pessoa 3"])
+            # dono de várias lojas: ids e CNPJs na mesma ordem; a pessoa de uma loja só vence
+            ws.append(["50,1076", "11444777000161,11222333000181", "11444777000161,11222333000181", "Pessoa 4"])
+            ws.append(["1077", "Loja C", "3442404000123", "Pessoa 5"])  # zero da frente perdido (CNPJ válido)
+            wb.save(Path(d) / "Base_SULTS_2026-11-09_Pessoas.xlsx")
+            self.assertEqual(ac.unidades_da_base(Path(d)),
+                             {"11222333000181": {"unidade_id": "1075", "nome_unidade": "Loja A"},
+                              "11444777000161": {"unidade_id": "50", "nome_unidade": ""},
+                              "03442404000123": {"unidade_id": "1077", "nome_unidade": "Loja C"}})
+            self.assertEqual(ac.unidades_da_base(Path(d) / "nao_existe"), {})
+
+    def test_company_to_admin_usa_a_unidade_no_corpo(self):
+        unidades = {"11222333000181": {"unidade_id": "1075", "solicitante_id": ""}}
+        with mock.patch.object(ac, "DIRECAO", "COMPANY_TO_ADMIN"), mock.patch.object(ac, "SOLICITANTE_ID", "57"):
+            corpo = ac.corpo_do_pedido(PEDIDO, unidades)
+            self.assertEqual((corpo["direction"], corpo["companyId"], corpo["requesterUserId"]),
+                             ("COMPANY_TO_ADMIN", 1075, 57))
+            self.assertIn("rode 'aprender-unidades'", " ".join(ac.problemas_do_pedido(PEDIDO, {})))
 
 
 if __name__ == "__main__":

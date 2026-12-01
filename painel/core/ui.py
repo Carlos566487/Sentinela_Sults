@@ -11,6 +11,11 @@ def operador() -> str:
     return (st.session_state.get("operador") or "").strip() or "Não informado"
 
 
+def tem_operador() -> bool:
+    """O operador preencheu o nome (operador() devolve "Não informado" quando está vazio)."""
+    return bool((st.session_state.get("operador") or "").strip())
+
+
 def exigir_operador() -> bool:
     if not (st.session_state.get("operador") or "").strip():
         st.warning("Informe seu nome em **Operador**, na barra lateral, para registrar as ações.", icon=":material/badge:")

@@ -97,6 +97,8 @@ def config_robo() -> dict:
         "login_ok": bool(valores.get("SULTS_USUARIO") and valores.get("SULTS_SENHA")),
         "fechar": fechar if fechar in OPCOES_ENCERRAMENTO else "nao",
         "modo_teste_env": valores.get("MODO_TESTE", "false").lower() == "true",
+        "conferir_nome": valores.get("CONFERIR_NOME", "true").lower() == "true",
+        "aguardando_solicitante": valores.get("INCLUIR_AGUARDANDO_SOLICITANTE", "false").lower() == "true",
         "mensagem": valores.get("MENSAGEM_ENCERRAMENTO") or MENSAGEM_PADRAO,
         "privado": valores.get("ENCERRAMENTO_PRIVADO", "false").lower() == "true",
     }
@@ -208,7 +210,8 @@ class Evento:
     dados: dict = field(default_factory=dict)
 
 
-def _ambiente(modo_teste: bool, fechar: str | None = None) -> dict:
+def _ambiente(modo_teste: bool, fechar: str | None = None, conferir_nome: bool | None = None,
+              aguardando_solicitante: bool | None = None) -> dict:
     env = os.environ.copy()
     env.update({
         "PYTHONIOENCODING": "utf-8",
@@ -219,16 +222,23 @@ def _ambiente(modo_teste: bool, fechar: str | None = None) -> dict:
     })
     if fechar in OPCOES_ENCERRAMENTO:
         env["FECHAR_CHAMADO"] = fechar  # opção escolhida no painel
+    if conferir_nome is not None:
+        # False = inativa só pelo CPF (o nome do chamado não é comparado com o da SULTS)
+        env["CONFERIR_NOME"] = "true" if conferir_nome else "false"
+    if aguardando_solicitante is not None:
+        # True = a busca também traz chamados "Aguardando solicitante" (devolvidos para correção)
+        env["INCLUIR_AGUARDANDO_SOLICITANTE"] = "true" if aguardando_solicitante else "false"
     return env
 
 
 def _executar(cmd: list[str], modo_teste: bool, fechar: str | None = None, *, descricao: str = "robô",
-              operador: str = "", travar: bool = True, tempo_maximo: int = TEMPO_MAXIMO_S) -> Iterator[Evento]:
+              operador: str = "", travar: bool = True, tempo_maximo: int = TEMPO_MAXIMO_S,
+              conferir_nome: bool | None = None, aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
     if travar:
         _travar(descricao, operador)  # RoboOcupado se já houver uma execução
     try:
         proc = subprocess.Popen(
-            cmd, cwd=config.AGENTE_INATIVACAO_DIR, env=_ambiente(modo_teste, fechar),
+            cmd, cwd=config.AGENTE_INATIVACAO_DIR, env=_ambiente(modo_teste, fechar, conferir_nome, aguardando_solicitante),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -273,7 +283,8 @@ def _executar(cmd: list[str], modo_teste: bool, fechar: str | None = None, *, de
             _liberar(proc.pid)
 
 
-def inativar_cpfs(itens: list[dict], modo_teste: bool, fechar: str | None = None, operador: str = "") -> Iterator[Evento]:
+def inativar_cpfs(itens: list[dict], modo_teste: bool, fechar: str | None = None, operador: str = "",
+                  conferir_nome: bool | None = None) -> Iterator[Evento]:
     """itens: [{item, chamado, cpf, nome, cnpj}] já conferidos no painel (passos 15 a 29 do robô).
     Com a garantia do 29.1 e a API ligada, o chamado é encerrado conforme `fechar`."""
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
@@ -282,7 +293,7 @@ def inativar_cpfs(itens: list[dict], modo_teste: bool, fechar: str | None = None
     try:
         yield from _executar([str(config.AGENTE_PYTHON), str(RUNNER), str(config.AGENTE_INATIVACAO_DIR), entrada],
                              modo_teste, fechar, descricao=f"inativar {len(itens)} CPF(s) conferido(s)",
-                             operador=operador)
+                             operador=operador, conferir_nome=conferir_nome)
     finally:
         Path(entrada).unlink(missing_ok=True)
 
@@ -294,35 +305,41 @@ def varrer_assumidos(operador: str = "") -> Iterator[Evento]:
 
 
 def processar_assumidos(modo_teste: bool, limite: int = 0, fechar: str | None = None, incluir_fila: bool = False,
-                        operador: str = "") -> Iterator[Evento]:
+                        operador: str = "", conferir_nome: bool | None = None,
+                        aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
     """Atende os chamados de inativação: os já assumidos e, se pedido, os da Fila (o robô assume).
     Em cada um capta o CPF, inativa (passos 15 a 29) e, com a garantia do 29.1, encerra. limite=0 = todos."""
     cmd = [str(config.AGENTE_PYTHON), str(RUNNER_ASSUMIDOS), str(config.AGENTE_INATIVACAO_DIR), "processar", str(limite)]
     if incluir_fila:
         cmd.append("fila")
-    yield from _executar(cmd, modo_teste, fechar, descricao="atender chamados de inativação", operador=operador)
+    yield from _executar(cmd, modo_teste, fechar, descricao="atender chamados de inativação", operador=operador,
+                         conferir_nome=conferir_nome, aguardando_solicitante=aguardando_solicitante)
 
 
-def processar_proximo_chamado(modo_teste: bool, fechar: str | None = None, operador: str = "") -> Iterator[Evento]:
+def processar_proximo_chamado(modo_teste: bool, fechar: str | None = None, operador: str = "",
+                              conferir_nome: bool | None = None,
+                              aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
     """Roda o robô original completo (passos 0 a 32): um chamado por execução."""
     yield from _executar([str(config.AGENTE_PYTHON), config.AGENTE_INATIVACAO_SCRIPT], modo_teste, fechar,
-                         descricao="robô original (1 chamado)", operador=operador)
+                         descricao="robô original (1 chamado)", operador=operador, conferir_nome=conferir_nome,
+                         aguardando_solicitante=aguardando_solicitante)
 
 
-def _rodar_api(args: list[str], modo_teste: bool = True, tempo: int = 120) -> tuple[dict, list[str], int]:
+def _rodar_api(args: list[str], modo_teste: bool = True, tempo: int = 120,
+              aguardando_solicitante: bool | None = None) -> tuple[dict, list[str], int]:
     """Executa o runner_api (rápido, sem navegador). Devolve (resultado, log, código)."""
     log, res, fim = acompanhar(
         _executar([str(config.AGENTE_PYTHON), str(RUNNER_API), str(config.AGENTE_INATIVACAO_DIR), *args],
-                  modo_teste, travar=False, tempo_maximo=tempo),
+                  modo_teste, travar=False, tempo_maximo=tempo, aguardando_solicitante=aguardando_solicitante),
         lambda _l: None)
     return (res[-1] if res else {}), log, fim.get("codigo", 1)
 
 
-def situacao_sults() -> dict:
+def situacao_sults(aguardando_solicitante: bool | None = None) -> dict:
     """Pendências de inativação pela API, sem abrir o navegador:
     {ok, motivo, login_ok, modo, chamados:[{chamado, aberto_em, solicitante, unidade, onde, cpf, nome, cnpj,
     leitura, ultimo_resultado}], consultado_em}."""
-    res, log, codigo = _rodar_api(["status"])
+    res, log, codigo = _rodar_api(["status"], aguardando_solicitante=aguardando_solicitante)
     if not res:
         ultima = next((l for l in reversed(log) if "Error" in l or "ERRO" in l.upper()), "")
         res = {"ok": False, "motivo": ultima[-200:] or f"consulta falhou (código {codigo})", "chamados": []}
@@ -436,6 +453,9 @@ def classificar(resultado: dict) -> dict:
     if "nome divergente" in d:
         return {"icone": "✏️", "tipo": "corrigir", "titulo": "Nome do chamado diferente do cadastro",
                 "proximo": "Confira se é a mesma pessoa; se for outra, peça a correção."}
+    if "cpf corrigido na resposta" in d:
+        return {"icone": "✏️", "tipo": "corrigir", "titulo": "CPF corrigido na resposta, mas sem nome para conferir",
+                "proximo": "Confira o CPF e rode com \"Conferir o nome\" desligado, ou peça o nome completo."}
     if "mais de um cpf" in d:
         return {"icone": "✏️", "tipo": "corrigir", "titulo": "O chamado tem mais de um CPF",
                 "proximo": "Peça ao solicitante um chamado por colaborador."}

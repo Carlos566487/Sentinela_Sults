@@ -23,9 +23,8 @@ pagina = st.navigation(
         ],
         "Chamados": [
             st.Page("app_pages/chamados_sults.py", title="Chamados na SULTS", icon=":material/inbox:"),
-            st.Page("app_pages/criacao.py", title="Criação de usuário", icon=":material/person_add:"),
+            st.Page("app_pages/cadastro.py", title="Cadastro de colaboradores", icon=":material/person_add:"),
             st.Page("app_pages/inativacao.py", title="Inativação de usuário", icon=":material/person_off:"),
-            st.Page("app_pages/planilha.py", title="Acessos via planilha", icon=":material/upload_file:"),
         ],
         "Controle": [
             st.Page("app_pages/historico.py", title="Histórico", icon=":material/history:"),
@@ -45,16 +44,20 @@ with st.sidebar:
         placeholder="Seu nome",
         help="Gravado no histórico como responsável pelas ações.",
     )
-    if config.MODO_SIMULACAO:
-        st.caption(":material/science: Modo simulação: nenhuma ação de criação é enviada ao SULTS. "
-                   "Status e histórico ficam na pasta dados/ do painel.")
+    st.caption(":material/tune: Cada página com ações na SULTS tem o próprio modo (Manual, Teste ou Produção). "
+               "Status e histórico ficam na pasta dados/ do painel.")
     marca.rodape_lateral()
 
-# A simulação vale para a criação de usuários; a inativação usa o robô real (com Teste/Produção na própria página)
+# Modo mostrado no cabeçalho: o da própria página (inativação e cadastro têm Teste/Produção)
+ROTULOS_CADASTRO = {"simulacao": "Manual", "teste": "Teste", "producao": "Produção"}
 rotulo_modo = None
 if pagina.title == "Inativação de usuário":
     rotulo_modo = "Produção" if st.session_state.get("inat_modo") == "real" else "Teste"
 elif pagina.title == "Chamados na SULTS":
     rotulo_modo = "Somente leitura"
+elif pagina.title == "Cadastro de colaboradores":
+    from core import sults  # o mesmo padrão da página (Teste quando o robô está disponível)
+    rotulo_modo = ROTULOS_CADASTRO.get(st.session_state.get("cad_modo_w") or st.session_state.get("cad_modo")
+                                       or sults.modo_padrao(), "Manual")
 marca.cabecalho(pagina.title, (st.session_state.operador or "").strip(), config.MODO_SIMULACAO, rotulo_modo)
 pagina.run()

@@ -23,5 +23,16 @@ __pycache__/
 
 # Gerado pelo robô (códigos das lojas na SULTS)
 robo/unidades_sults.csv
+robo/cargos_sults.csv
 # Trava de execução do painel
 painel/dados/robo.lock
+robo/caixas_email_logins.csv
+
+# Gravacoes do mapeamento do cadastro pela tela (contem dados digitados)
+robo/mapeamento/
+
+# Prints de telas da SULTS (nomes, telefones e e-mails reais de colaboradores)
+docs/telas/
+
+# cópias da documentação de terceiros (SULTS/cPanel): podem conter exemplos de token
+docs/apis/*.txt

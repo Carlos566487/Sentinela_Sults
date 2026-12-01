@@ -22,7 +22,7 @@ buttonRadius = "8px"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&display=swap"
 headingFontWeights = [800, 700, 700, 600, 600, 600]
-baseFontSize = 15
+baseFontSize = 16
 dataframeHeaderBackgroundColor = "#F1F1F3"
 chartCategoricalColors = ["#B7002B", "#3F3F46", "#E07A8B", "#A1A1AA", "#7A0E26", "#D4D4D8"]
 

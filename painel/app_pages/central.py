@@ -88,7 +88,7 @@ with esq:
                     "pendencias": "Pendências",
                 },
             )
-            st.page_link("app_pages/criacao.py", label="Abrir Criação de usuário", icon=":material/arrow_forward:")
+            st.page_link("app_pages/cadastro.py", label="Abrir Cadastro de colaboradores", icon=":material/arrow_forward:")
 
 with dir_:
     with st.container(border=True):

@@ -28,6 +28,14 @@ def logins_ocupados(base: pd.DataFrame) -> set[str]:
     return usados
 
 
+def codigo_do_cargo(cargo: str, regras: pd.DataFrame) -> str:
+    """Código do cargo na SULTS (jobTitleId) definido em Fontes e regras; vazio se não houver."""
+    if "job_title_id" not in regras.columns:
+        return ""
+    linha = regras[regras["cargo"].str.lower() == str(cargo).lower()]
+    return "" if linha.empty else str(linha.iloc[0]["job_title_id"] or "").strip()
+
+
 def visao_do_cargo(cargo: str, regras: pd.DataFrame) -> tuple[str, str]:
     linha = regras[regras["cargo"].str.lower() == str(cargo).lower()]
     if linha.empty:
@@ -60,6 +68,7 @@ def enriquecer_pedidos(resp: pd.DataFrame, base: pd.DataFrame, unid: pd.DataFram
     df["login_criado"] = df["id"].map(st_["login_criado"]).fillna("")
     df["observacoes"] = df["id"].map(st_["observacoes"]).fillna("")
     df["responsavel"] = df["id"].map(st_["responsavel"]).fillna("")
+    df["colaborador_id"] = df["id"].map(st_["colaborador_id"]).fillna("")
 
     df["pendencias"] = df.apply(_pendencias, axis=1)
     df["situacao"] = df.apply(_situacao, axis=1)

@@ -120,7 +120,9 @@ SULTS_CATEGORIA_INATIVACAO_ID = os.getenv("SULTS_CATEGORIA_INATIVACAO_ID", "").s
 _FECHAR = os.getenv("FECHAR_CHAMADO", "resolver").strip().lower()
 # resolver = interação + RESOLVED | concluir = resolver + concluir | nao = não mexe no chamado
 FECHAR_CHAMADO = _FECHAR if _FECHAR in ("resolver", "concluir", "nao") else "nao"
-STATUS_BUSCA_API = "NEW,IN_PROGRESS,AWAITING_ASSIGNEE"
+# true = também atende chamados "Aguardando solicitante" (ex.: devolvidos para correção do CPF)
+INCLUIR_AGUARDANDO_SOLICITANTE = os.getenv("INCLUIR_AGUARDANDO_SOLICITANTE", "false").lower() == "true"
+STATUS_BUSCA_API = "NEW,IN_PROGRESS,AWAITING_ASSIGNEE" + (",AWAITING_REQUESTER" if INCLUIR_AGUARDANDO_SOLICITANTE else "")
 # Mensagem enviada ao solicitante no encerramento (só com a garantia do 29.1)
 MENSAGEM_ENCERRAMENTO = os.getenv(
     "MENSAGEM_ENCERRAMENTO",
@@ -1406,6 +1408,18 @@ def assumir_chamado_api(contexto: BrowserContext, page: Page, api, alvo: dict) -
     return page
 
 
+def cpf_da_resposta(eventos: list[dict]) -> tuple[str | None, str]:
+    """CPF corrigido pelo solicitante: a resposta pública mais recente (depois do formulário, de quem não é o robô)
+    com um CPF válido. Devolve (cpf, data) ou (None, ""). Mais de um CPF válido na mesma resposta: ParadaControlada."""
+    for r in reversed(sults_api.respostas_com_cpf(eventos, ignorar_usuario=SULTS_API_USUARIO_ID)):
+        validos = {c for c in (normalizar_cpf(x) for x in r["cpfs"]) if c}
+        if len(validos) > 1:
+            raise ParadaControlada("A resposta do solicitante tem mais de um CPF diferente - verificar manualmente")
+        if validos:
+            return validos.pop(), r["data"]
+    return None, ""
+
+
 def captar_dados_api_ou_tela(api, page: Page, chamado: str) -> tuple[dict, str]:
     """
     Passo 13 no modo API: CPF (e nome/CNPJ) primeiro pela timeline da API.
@@ -1413,10 +1427,24 @@ def captar_dados_api_ou_tela(api, page: Page, chamado: str) -> tuple[dict, str]:
     Devolve (dados, origem) com origem 'api' ou 'tela'.
     """
     try:
-        achados = sults_api.extrair_dados_formulario(api.timeline(chamado))
+        eventos = api.timeline(chamado)
+        achados = sults_api.extrair_dados_formulario(eventos)
+        corrigido, quando = cpf_da_resposta(eventos)
     except sults_api.ApiErro as erro:
         log.warning("13º - Timeline da API indisponível (%s) -> lendo a tela", erro)
-        achados = []
+        achados, corrigido, quando = [], None, ""
+
+    if corrigido:
+        # o solicitante respondeu (ex.: depois do pedido de correção) com o CPF: vale o mais recente
+        primeiro = achados[0] if achados else {}
+        nome = (primeiro.get("nome") or "").strip()
+        log.info("13º - CPF corrigido pelo solicitante na resposta de %s: %s", quando[:16] or "?",
+                 mascarar_cpf(corrigido))
+        if not nome and CONFERIR_NOME:
+            raise ParadaControlada("CPF corrigido na resposta do solicitante, mas o chamado não tem o nome para "
+                                   "conferir - desligue 'Conferir o nome' ou confira manualmente")
+        return {"cpf": corrigido, "cpf_formatado": formatar_cpf(corrigido), "nome": nome,
+                "cnpj": re.sub(r"\D", "", primeiro.get("cnpj") or "")}, "api"
 
     if achados:
         validos = {c for c in (normalizar_cpf(a["cpf"]) for a in achados) if c}

@@ -8,7 +8,7 @@ import os
 # Identidade do projeto: mude AQUI e o nome muda no título da aba, no cabeçalho e no rodapé.
 NOME_PROJETO = "Sentinela_Sults"            # nome oficial (documentos, logs, código)
 NOME_COMPONENTE = "Painel de Automação SULTS"  # este componente; o outro é o robô de inativação
-VERSAO = "3.3"                              # versão do produto (robô e painel andam juntos)
+VERSAO = "3.11"                          # versão do produto (robô e painel andam juntos)
 EMPRESA = "Diniz Franchising"
 
 RAIZ = Path(__file__).resolve().parent          # ...\Sentinela_Sults\painel
@@ -39,6 +39,14 @@ MODO = os.environ.get("SULTS_MODO", "simulacao").lower()
 MODO_SIMULACAO = MODO != "producao"
 
 DOMINIO_EMAIL = "franquias.oticasdiniz.com.br"
+
+# Senha provisória (padrão da "Planilha para Preenchimento SULTS"): prefixo + 4 primeiras letras do primeiro nome,
+# em minúsculas e sem acento. {ano} = ano corrente. Ex.: Maria da Silva -> DF@2026#mari
+SENHA_PREFIXO = os.environ.get("SULTS_SENHA_PREFIXO", "DF@{ano}#")
+
+# Planilha única de cadastros executados pelo sistema (base de cadastro e rastreabilidade). Tem CPF e senha
+# provisória: fica em dados/ (fora do git). Pode apontar para outra pasta pela variável de ambiente.
+PLANILHA_CADASTROS = Path(os.environ.get("SULTS_PLANILHA_CADASTROS", DADOS / "Cadastros_SULTS.xlsx"))
 
 # Robô (Playwright + Edge + API): pasta "robo" ao lado desta. O painel o chama em processo separado,
 # com o .env do robô e o ambiente Python único do projeto (.venv na raiz, criado por instalar.bat).

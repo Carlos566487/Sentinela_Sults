@@ -204,7 +204,7 @@ Edge → login → abre /chamados/interacoes/{id} → "Assumir" → API confirma
 
 O `abertura_chamados.py` abre na SULTS um chamado **"Solicitação de Criação de Usuário"** para cada pedido de
 primeiro acesso da planilha de controle (Forms → `Controle_Acesso_SULTS.xlsx`). O painel usa o mesmo módulo, na
-página **Criação de usuário › Abrir chamados na SULTS**.
+página **Cadastro de colaboradores › 1 · Abrir os chamados dos colaboradores**.
 
 **Endpoint:** `POST /api/v2/chamados/ticket/add`. A resposta traz o código do chamado criado (`{"id": 4127}`).
 
@@ -248,6 +248,75 @@ CSV de entrada (`;`, UTF-8): `id_pedido;nome;cpf;telefone;cargo;cnpj;diretor;vis
 
 **Resultados possíveis:** `aberto`, `ja_aberto`, `teste`, `invalido`, `incerto` e `erro`. Códigos de saída:
 `0` tudo certo, `1` algum pedido com erro ou incerto, `2` API desligada ou token recusado.
+
+---
+
+## 2.5 Cadastro real de colaboradores (v3.4)
+
+O `cadastro_colaboradores.py` cadastra pessoas na SULTS pela API v2 (módulo Empresas), a partir das planilhas
+(pedidos do Forms ou planilha anexada ao chamado), exportadas pelo painel em CSV.
+
+```powershell
+..\.venv\Scripts\python cadastro_colaboradores.py cadastrar colaboradores.csv   # respeita MODO_TESTE
+..\.venv\Scripts\python cadastro_colaboradores.py sincronizar                    # unidades e cargos da SULTS
+```
+
+CSV (`;`): `id_pedido;nome;cpf;celular;email;cnpj;unidade_id;cargo;job_title_id;tipo;login`.
+
+| Campo da API (`POST /api/v2/empresa/user/add`) | Origem |
+|---|---|
+| `name`, `cpf`, `phones` (≥ 1 celular) | Planilha |
+| `emails` | Só o corporativo (gerado pelo painel) |
+| `affiliation.companyId` | `unidade_id` da linha (Unidade ID da Base SULTS) ou `unidades_sults.csv` |
+| `affiliation.jobTitleId` | `job_title_id` da linha ou nome do cargo em `cargos_sults.csv` |
+| `affiliation.type` | `tipo` (Funcionário/Proprietário/Terceirizado) ou `CADASTRO_TIPO_PADRAO` |
+
+Garantias: MODO_TESTE não cria nada; sem duplicar pelo CPF (`historico/colaboradores_criados.csv`); falha de
+rede/5XX na criação não é repetida (fica `incerto` e é conferida na SULTS antes de nova tentativa); 403/5XX do
+módulo viram "módulo indisponível" (código de saída 3). Resultados: `criado`, `ja_criado`, `teste`, `invalido`,
+`incerto`, `erro`.
+
+---
+
+## 2.6 Chamados do cadastro: encerramento e chamado do diretor (v3.5)
+
+Além de `abrir`, o `abertura_chamados.py` tem:
+
+```powershell
+..\.venv\Scripts\python abertura_chamados.py encerrar concluidos.csv     # id_pedido;chamado;nome;cpf;login;email;senha;operador
+..\.venv\Scripts\python abertura_chamados.py concluir-origem resumo.csv  # chamado_origem;linha;nome;resultado;login;chamado
+```
+
+- **Planilha 2:** `id_pedido` no formato `CH4567-L3` (chamado do diretor + linha); título `· Chamado 4567 L3`.
+- **encerrar:** interação com login e e-mail + `RESOLVED` + conclusão do chamado do colaborador. Na Planilha 2 publica
+  no chamado do diretor (interação pública) nome, login, senha provisória e o nº do chamado. Registros:
+  `historico/chamados_abertos.csv` (situação `concluido`) e `historico/chamados_origem.csv` (`informado`).
+- **concluir-origem:** resumo (sem senha e sem CPF) + `RESOLVED` + conclusão do chamado do diretor (`concluido`).
+- A **senha** só existe no CSV temporário do painel (apagado em seguida) e na interação ao diretor: nunca vai para
+  registro, log ou saída `@@RESULTADO`. Em `MODO_TESTE` nada é enviado e a prévia mostra a senha mascarada.
+- Repetir não duplica: chamado já concluído, diretor já informado e chamado do diretor já concluído são pulados.
+
+---
+
+## 2.7 E-mail corporativo no cPanel (v3.6)
+
+`cpanel_api.py` (UAPI, `https://cpanel.oticasdiniz.com.br:2083/execute/...`, cabeçalho `Authorization: cpanel
+<usuário>:<token>`) e o `encerrar` do `abertura_chamados.py`:
+
+1. Lê as caixas do domínio (`Email/list_pops`) e grava os logins em `caixas_email_logins.csv` (para o painel).
+2. Para cada colaborador: se o login já tem caixa que **não** foi criada pelo robô para este pedido → `invalido`
+   ("escolha outro login"); senão cria a caixa (`Email/add_pop`, **POST**, cota ilimitada, sem e-mail de boas-vindas)
+   com a **mesma senha provisória da SULTS** e registra em `historico/caixas_email.csv` (sem senha).
+3. Só depois conclui o chamado do colaborador (e informa o diretor, na Planilha 2). Falha na caixa = chamado não é
+   concluído.
+
+- Falha de rede/5XX na criação não é repetida: o robô confere se a caixa existe antes de seguir (`CpanelResultadoIncerto`).
+- A senha vai só no corpo do POST e na interação ao diretor; é retirada até das mensagens de erro.
+- `MODO_TESTE`: só lê e informa "caixa seria criada".
+- `python abertura_chamados.py listar-caixas` atualiza a lista de logins usados.
+- Variáveis: `CPANEL_FRANQUIAS_URL`, `CPANEL_FRANQUIAS_USUARIO`, `CPANEL_FRANQUIAS_TOKEN`, `CPANEL_FRANQUIAS_DOMINIO`.
+  Sem as três primeiras, o encerramento segue sem e-mail. Token inválido = código de saída 2.
+- Testes: `tests/test_cpanel.py`.
 
 ---
 
@@ -319,6 +388,7 @@ python -m venv .venv
 | `MAX_VOLTAS` | `20` | Limite de voltas 11.2 → 8º (chamados de outros assuntos assumidos em uma execução) |
 | `MODO_TESTE` | `false` | `true` faz todo o fluxo, mas clica em **Não** no passo 28 |
 | `CONFERIR_NOME` | `true` | Confere se o nome do chamado é o mesmo da SULTS antes de inativar |
+| `INCLUIR_AGUARDANDO_SOLICITANTE` | `false` | Também busca (só com a API) chamados com status *Aguardando solicitante*. Se o solicitante respondeu com um CPF válido, vale o da resposta pública mais recente |
 | `SULTS_URL_CHAMADOS` | `…/chamados/fila` | Endereço de apoio, usado só se o ícone Chamados não aparecer |
 | `SULTS_URL_UNIDADES` | `…/empresa/i/grid/2` | Endereço de apoio, usado só se o ícone Unidades não for encontrado |
 | `SULTS_URL_NOVA_PESSOA` | `…/pessoa/i/novo/2` | Endereço de apoio, usado só se o botão "+ Nova Pessoa" não for encontrado |
@@ -582,3 +652,12 @@ Exemplos: `"[title='Unidades']"`, `"button:has-text('Verificar CPF')"`, `"input[
 | 3.1 | Projeto batizado de **Sentinela_Sults**: nome no README, no LEIA-ME, no início do log e na janela do `executar_agente.bat` |
 | 3.2 | **Correções de produção (revisão de 27/11/2026):** leitura do CPF no chamado dentro dos web components da SULTS (shadow DOM), que causava "CPF do colaborador não encontrado"; CPF inválido vindo da API para na hora com mensagem clara (CPF mascarado + "peça a correção"); chamados que pararam vão para o fim da fila e não travam os demais; nova função `pedir_correcao_api` (devolve o chamado como *Aguardando solicitante*, respeita `MODO_TESTE`); testes em `tests/test_revisao.py`. **Passo 12 (Assumir na Fila):** a busca da linha do chamado e do botão "Assumir" (`JS_LINHA_DO_CHAMADO`, `JS_PRIMEIRA_LINHA`) passou a enxergar o shadow DOM, reconhecendo a estrutura real da SULTS (o "Assumir" é `<div class="custom-link btn">` e o nº é `<swc-link href=".../interacoes/N">`), com plano B pela posição do botão na tela (`clicar_assumir_por_posicao` / `botao_ou_texto`) e confirmação pela API em até 5 tentativas (erro do chamado #3088). Passos 15º a 29º **sem alteração** |
 | 3.3 | **Abertura de chamados de criação de usuário** pela API (`abertura_chamados.py`, `POST /chamados/ticket/add`): um chamado "Solicitação de Criação de Usuário" por pedido da planilha, no modelo do formulário das lojas; sem duplicar (título com o nº do pedido + registro `historico/chamados_abertos.csv`); criação sem repetição automática em falha de rede/5XX (`ApiResultadoIncerto`); variáveis `CRIACAO_*`; testes em `tests/test_abertura_chamados.py`. Passos 15º a 29º **sem alteração** |
+| 3.4 | **Cadastro real de colaboradores** pela API v2 (módulo Empresas): `cadastro_colaboradores.py`, métodos de unidades/cargos/colaboradores e `ApiSemPermissao` (403) em `sults_api.py`; e-mail só corporativo; código da loja pela coluna Unidade ID da Base SULTS; testes em `tests/test_cadastro_colaboradores.py`. Passos 15º a 29º **sem alteração** |
+| 3.5 | **Cadastro de colaboradores pelas duas planilhas** (Forms e planilha do chamado do diretor): chamado por colaborador aberto antes e concluído depois do cadastro (`abertura_chamados.py encerrar`); na Planilha 2, nome, login e senha provisória publicados no chamado do diretor e resumo + conclusão dele (`concluir-origem`); senha nunca gravada; testes em `tests/test_encerramento_cadastro.py`. Passos 15º a 29º **sem alteração** |
+| 3.6 | **E-mail corporativo dos colaboradores no cPanel** (`cpanel_api.py`): caixa `login@franquias.oticasdiniz.com.br` criada no encerramento do cadastro com a mesma senha provisória da SULTS, sem duplicar e sem usar login de outra pessoa; ação `listar-caixas`; testes em `tests/test_cpanel.py`. Passos 15º a 29º **sem alteração** |
+| 3.7 | Painel: **senha provisória no padrão da planilha do diretor** (`DF@<ano>#` + 4 letras do primeiro nome, sem acento) e **planilha única de cadastros** (`painel/dados/Cadastros_SULTS.xlsx`, com login, e-mail e senha provisória de cada cadastro concluído em Produção). Robô: chamado de criação passa a ser aberto como **COMPANY_TO_ADMIN** com o id da unidade (o departamento 16 recusa ADMIN_TO_ADMIN: "não é do tipo admin para admin"); `aprender-unidades` junta a exportação da Base SULTS (Unidade ID por CNPJ, inclusive pessoas de várias lojas) aos chamados, cobrindo 996 de 1.007 lojas. Pedidos da **planilha do diretor** são abertos em nome de um usuário diretor (`CRIACAO_PLANILHA_SOLICITANTE_ID`, padrão 428 = diretor.teste) na unidade "oticas diniz" (`CRIACAO_PLANILHA_UNIDADE_ID`, padrão 1080), com o nome do diretor responsável lido do chamado em que a planilha chegou; sem login/senha (a API abre em nome do solicitante). Passos 15º a 29º **sem alteração** |
+| 3.8 | Painel: tela de cadastro reorganizada em abas (fila, receber planilha com prévia, gerar e-mails, planilha de cadastros) e fonte base 16 px. Robô: comando **`criar-emails <caixas.csv>`** (id_pedido;nome;login;senha) cria caixas avulsas no cPanel, sem depender da API da SULTS; a criação da caixa virou a função `criar_caixa`, usada também no encerramento. `encerrar` aceita a coluna **`sem_chamado`** (cadastro direto: cria o e-mail e informa o diretor sem chamado do colaborador; registra a situação `sem_chamado`, que não impede abrir o chamado depois). Coluna **`informar_diretor`** (`0` = não publica login e senha no chamado do diretor); quando publica, envia a situação `IN_PROGRESS` (a SULTS exige situação em interação pública). Caixa já criada para o pedido com outro login é recusada. Novo **`cadastro_tela.py`** (cadastro pela tela da SULTS no Edge, em mapeamento: passos `abrir_cadastro`, `buscar_cpf`, `preencher_pessoa`, `vincular_unidade`, `criar_login`, `salvar`, `confirmar`; o que não estiver mapeado volta `nao_mapeado`, código 6; `verificar-login` confere o login de verdade) e **`ferramentas/gravar_tela_cadastro.bat`** (grava um cadastro com o gravador do Playwright, já logado; gravações em `mapeamento/`, fora do git). A SULTS recusa navegador sem janela: use `HEADLESS=false`. Passos 15º a 29º **sem alteração** |
+| 3.9 | **`cadastro_tela.py` mapeado** a partir da gravação e dos 19 prints (`docs/telas/Cadastro_Colaboradores`): + Nova Pessoa (`/pessoa/i/novo/2`) > CPF > Verificar CPF > Nome, Email, Celular > Empresa pelo CNPJ > Qualificação > Cargo > Visão > Usuário do Login > Senha manual > Salvar; o id da pessoa sai do endereço `/pessoa/i/editar/rapido/2/<id>`. CPF já existente na SULTS volta `ja_existe` com nome e código e `origem=sults`, sem alterar nada (o painel trata como pendência). Loja, cargo ou visão inexistentes e campos recusados voltam `invalido`, sem salvar. Cargo da planilha casado com a lista da SULTS (`escolher_cargo`). Novas validações: celular (10/11 dígitos) e e-mail. Coluna opcional `qualificacao`; `CADASTRO_VISAO_PADRAO` no `.env`. Passos 15º a 29º **sem alteração** |
+| 3.9.1 | **Busca da Empresa pelo CNPJ corrigida** (prints 11_A a 11_E): o robô clicava no 1º botão do diálogo, que é o X de fechar, e todos os cadastros paravam em "loja não encontrada". Agora usa a caixa `empresa-global-filter-input`, a lupa ao lado dela, espera a lista inicial ser trocada pelo resultado e confirma clicando na opção (círculo à direita). Mais de uma loja no resultado: `invalido` com os nomes. Passos 15º a 29º **sem alteração** |
+| 3.10 | **Inativação só pelo CPF, opcional**: o painel ganhou a chave *Conferir o nome do colaborador* e passa `CONFERIR_NOME` ao robô em cada execução (atender chamados, CPFs conferidos e robô original). O robô não mudou: a conferência do 26º já respeitava `CONFERIR_NOME`. Passos 15º a 29º **sem alteração** |
+| 3.11 | **Chamados "Aguardando solicitante"**: com `INCLUIR_AGUARDANDO_SOLICITANTE=true` (ou a chave do painel), a busca da API inclui `AWAITING_REQUESTER`. No 13º, o CPF escrito em texto livre numa resposta pública do solicitante (depois do formulário, não do robô) passa a valer sobre o do formulário (`sults_api.respostas_com_cpf`, `cpf_da_resposta`); dois CPFs na mesma resposta = parada. Passos 15º a 29º **sem alteração** |

@@ -8,6 +8,8 @@ O que este módulo faz (detalhes em docs/API_SULTS.md):
   - adicionar_interacao(...)    -> POST /api/v2/chamados/ticket/comment/add
   - concluir(ticket_id)         -> PUT  /api/v2/chamados/ticket/conclude
   - criar_chamado(...)          -> POST /api/v2/chamados/ticket/add (sem repetição automática: evita duplicar)
+  - listar_unidades / listar_cargos / listar_colaboradores -> GET /api/v2/empresa/... (módulo Empresas)
+  - criar_colaborador(...)      -> POST /api/v2/empresa/user/add (sem repetição automática: evita duplicar)
 
 Regras da API respeitadas aqui:
   - Cabeçalho "Authorization: <token v2>" SEM a palavra "Bearer".
@@ -35,6 +37,7 @@ log = logging.getLogger("sentinela-sults.api")
 URL_PADRAO = "https://api.sults.com.br"
 STATUS_INTERACAO = {"NEW", "IN_PROGRESS", "AWAITING_REQUESTER", "AWAITING_ASSIGNEE", "RESOLVED"}  # CLOSED não é aceito
 DIRECOES = {"ADMIN_TO_ADMIN", "COMPANY_TO_ADMIN", "ADMIN_TO_COMPANY"}
+TIPOS_VINCULO = {"OWNER", "EMPLOYEE", "CONTRACTOR"}  # Proprietário, Funcionário, Terceirizado
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +58,10 @@ class ApiTokenInvalido(ApiErro):
 
 class ApiErroValidacao(ApiErro):
     """400: algum campo enviado é inválido (a API aponta um campo por vez)."""
+
+
+class ApiSemPermissao(ApiErro):
+    """403: o módulo (ex.: Empresas) recusou o acesso para este token/rede."""
 
 
 class ApiNaoEncontrado(ApiErro):
@@ -107,7 +114,10 @@ class SultsAPI:
         """Texto de {"error": "..."} para o log (só informativo; a decisão é pelo status)."""
         try:
             dados = resposta.json()
-            return str(dados.get("error", ""))[:200] if isinstance(dados, dict) else ""
+            if not isinstance(dados, dict):
+                return ""
+            quando = f" (dateTime {dados['dateTime']})" if dados.get("dateTime") else ""  # o suporte pede este valor
+            return (str(dados.get("error", ""))[:200] + quando).strip()
         except ValueError:
             return ""  # 429 vem em HTML: não faz parse
 
@@ -140,8 +150,12 @@ class SultsAPI:
                     raise ApiTokenInvalido(f"{descricao}: 401 token v2 inválido ou ausente", 401, rota)
                 if status == 400:
                     raise ApiErroValidacao(f"{descricao}: 400 {self._mensagem_erro(resposta)}".strip(), 400, rota)
+                if status == 403:
+                    raise ApiSemPermissao(f"{descricao}: 403 sem permissão no módulo {self._mensagem_erro(resposta)}"
+                                          .strip(), 403, rota)
                 if status == 404:
-                    raise ApiNaoEncontrado(f"{descricao}: 404 recurso não encontrado", 404, rota)
+                    raise ApiNaoEncontrado(f"{descricao}: 404 recurso não encontrado {self._mensagem_erro(resposta)}"
+                                           .strip(), 404, rota)
                 if status != 429 and status < 500:
                     raise ApiErro(f"{descricao}: HTTP {status} {self._mensagem_erro(resposta)}".strip(), status, rota)
                 motivo = "429 limite de requisições" if status == 429 else f"HTTP {status}"
@@ -186,6 +200,18 @@ class SultsAPI:
             pagina += 1
         log.info("API: %d chamado(s) listados (%d página(s))", len(todos), pagina + 1)
         return todos
+
+    def _listar_paginas(self, rota: str, **filtros) -> list[dict]:
+        """GET paginado genérico da v2 (page=0, 1, 2... até vir vazia ou incompleta)."""
+        params = self.montar_filtros(**filtros)
+        params.pop("page", None)
+        todos, pagina = [], 0
+        while True:
+            itens = self._requisitar("GET", rota, params=params | {"page": pagina}).json() or []
+            todos.extend(itens)
+            if len(itens) < self.POR_PAGINA:
+                return todos
+            pagina += 1
 
     def obter_chamado(self, ticket_id) -> dict | None:
         """Um chamado pelo nº (ou None se não estiver entre os abertos)."""
@@ -257,6 +283,56 @@ class SultsAPI:
                                       resposta.status_code, "/api/v2/chamados/ticket/add")
         return int(novo)
 
+    # ------------------------------------------------------------------ empresas
+    def listar_unidades(self, ativas: bool = True) -> list[dict]:
+        return self._listar_paginas("/api/v2/empresa/company/list", active=str(ativas).lower())
+
+    def listar_cargos(self, ativos: bool = True) -> list[dict]:
+        return self._listar_paginas("/api/v2/empresa/config/job-title/list", active=str(ativos).lower())
+
+    def listar_colaboradores(self, **filtros) -> list[dict]:
+        """Colaboradores das unidades (sem CPF na resposta). Filtros: id, active, companyId, jobTitleId,
+        createdAfter/createdBefore (UTC yyyy-MM-ddTHH:mm:ssZ)."""
+        return self._listar_paginas("/api/v2/empresa/user/list", **filtros)
+
+    @staticmethod
+    def corpo_colaborador(nome: str, cpf: str, emails: list[str], telefones: list[str], unidade_id, cargo_id,
+                          tipo: str = "EMPLOYEE") -> dict:
+        """Monta e valida o corpo de POST /api/v2/empresa/user/add."""
+        nome = re.sub(r"\s+", " ", nome or "").strip()
+        cpf = _so_digitos(cpf)
+        emails = [e.strip() for e in emails or [] if e and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e.strip())]
+        telefones = [t for t in (_so_digitos(t) for t in telefones or []) if len(t) in (10, 11)]
+        if len(nome.split()) < 2:
+            raise ValueError("nome completo é obrigatório")
+        if len(cpf) != 11:
+            raise ValueError("CPF deve ter 11 dígitos")
+        if not emails:
+            raise ValueError("pelo menos um e-mail válido é obrigatório")
+        if not any(len(t) == 11 for t in telefones):
+            raise ValueError("pelo menos um celular com DDD (11 dígitos) é obrigatório")
+        if not str(unidade_id or "").isdigit():
+            raise ValueError("código da unidade (companyId) é obrigatório")
+        if not str(cargo_id or "").isdigit():
+            raise ValueError("código do cargo (jobTitleId) é obrigatório")
+        if tipo not in TIPOS_VINCULO:
+            raise ValueError(f"tipo de vínculo '{tipo}' inválido (use {sorted(TIPOS_VINCULO)})")
+        return {"name": nome, "cpf": cpf, "emails": emails, "phones": telefones,
+                "affiliation": {"companyId": int(unidade_id), "jobTitleId": int(cargo_id), "type": tipo}}
+
+    def criar_colaborador(self, corpo: dict) -> int:
+        """Cria o colaborador (com vínculo) e devolve o id. NÃO repete em falha de rede/5XX (ApiResultadoIncerto):
+        confira com listar_colaboradores(createdAfter=...) antes de tentar de novo."""
+        resposta = self._requisitar("POST", "/api/v2/empresa/user/add", corpo=corpo, repetir_incerto=False)
+        try:
+            novo = (resposta.json() or {}).get("id")
+        except ValueError:
+            novo = None
+        if not novo:
+            raise ApiResultadoIncerto("POST /api/v2/empresa/user/add: resposta sem o id do colaborador",
+                                      resposta.status_code, "/api/v2/empresa/user/add")
+        return int(novo)
+
     def buscar_chamado_por_titulo(self, titulo: str, desde_utc, **filtros) -> dict | None:
         """Chamado aberto a partir de `desde_utc` com exatamente este título (em qualquer situação).
         Serve para conferir se uma criação 'incerta' foi gravada, antes de repetir."""
@@ -276,6 +352,21 @@ def html_para_texto(conteudo: str) -> str:
     texto = re.sub(r"<[^>]+>", "", texto)
     texto = html.unescape(texto).replace("\xa0", " ")
     return "\n".join(l.strip() for l in texto.splitlines() if l.strip())
+
+
+# ---------------------------------------------------------------------------
+# Módulo Empresas (unidades, cargos, colaboradores)
+# ---------------------------------------------------------------------------
+def _so_digitos(texto) -> str:
+    return re.sub(r"\D", "", str(texto or ""))
+
+
+def cnpj_da_unidade(unidade: dict) -> str:
+    """CNPJ (só dígitos) do item de GET /api/v2/empresa/company/list (registrations[type=BR_CNPJ])."""
+    for reg in unidade.get("registrations") or []:
+        if reg.get("type") == "BR_CNPJ":
+            return _so_digitos(reg.get("value"))
+    return ""
 
 
 def montar_mensagem_formulario(campos: list[tuple[str, str]], itens: list[tuple[str, str]] | None = None,
@@ -315,6 +406,29 @@ def extrair_campo(conteudo_html: str, rotulo: str) -> str:
         if _chave(linha).startswith(alvo + ":") or _chave(linha).startswith(alvo + " :"):
             return linha.split(":", 1)[1].strip()
     return ""
+
+
+_CPF_NO_TEXTO = re.compile(r"(?<!\d)(\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s]?\d{2})(?!\d)")
+
+
+def respostas_com_cpf(eventos: list[dict], ignorar_usuario=None) -> list[dict]:
+    """Respostas em texto livre com número de CPF (ex.: o solicitante corrigindo o CPF). Só interações públicas,
+    depois do 1º formulário, de quem não é `ignorar_usuario` (o robô) e sem o rótulo 'CPF do colaborador'.
+    Devolve [{data, cpfs: [11 dígitos]}] da mais antiga para a mais nova (a validação fica com quem chama)."""
+    saida, depois_do_formulario = [], False
+    for ev in sorted(eventos or [], key=lambda e: e.get("createdAt") or ""):
+        comentario = ev.get("comment") or {}
+        mensagem = comentario.get("messageHtml") or ""
+        if extrair_campo(mensagem, "CPF do colaborador"):
+            depois_do_formulario = True
+            continue
+        autor = str((ev.get("user") or {}).get("id") or "")
+        if not depois_do_formulario or comentario.get("private") or (ignorar_usuario and autor == str(ignorar_usuario)):
+            continue
+        cpfs = [_so_digitos(m) for m in _CPF_NO_TEXTO.findall(html_para_texto(mensagem))]
+        if cpfs:
+            saida.append({"data": ev.get("createdAt") or "", "cpfs": cpfs})
+    return saida
 
 
 def extrair_dados_formulario(eventos: list[dict]) -> list[dict]:

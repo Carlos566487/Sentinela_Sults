@@ -20,11 +20,14 @@ st.session_state.setdefault("inat_ver", 0)
 
 robo_ok, robo_info = robo.disponivel()
 cfg = robo.config_robo() if robo_ok else {"api_ok": False, "motivo": robo_info, "login_ok": False, "fechar": "nao",
-                                          "mensagem": robo.MENSAGEM_PADRAO, "privado": False}
+                                          "mensagem": robo.MENSAGEM_PADRAO, "privado": False, "conferir_nome": True,
+                                          "aguardando_solicitante": False}
 ocupado = robo.execucao_em_andamento() if robo_ok else None
 tem_operador = bool((st.session_state.get("operador") or "").strip())
 
 MODOS = {"teste": "Teste", "real": "Produção"}
+STATUS_SULTS = {"NEW": "Novo", "IN_PROGRESS": "Em andamento", "AWAITING_ASSIGNEE": "Aguardando responsável",
+                "AWAITING_REQUESTER": "Aguardando solicitante"}
 
 
 def _nome_chave(nome: str) -> str:
@@ -77,6 +80,24 @@ with st.container(border=True):
             st.badge("Ações reais na SULTS", icon=":material/warning:", color="red")
         else:
             st.badge("Teste: ninguém é inativado", icon=":material/science:", color="blue")
+        conferir_nome = st.toggle(
+            "Conferir o nome do colaborador", value=cfg.get("conferir_nome", True), key="inat_conferir_nome",
+            disabled=not robo_ok,
+            help="Ligado: antes de inativar, o robô compara o nome do chamado com o nome que a SULTS mostra para o "
+                 "CPF e para se forem diferentes. Desligado: inativa só pelo CPF (o nome não é comparado). "
+                 "O padrão vem de CONFERIR_NOME no .env do robô.")
+        if not conferir_nome:
+            st.caption(":orange[:material/badge: Inativação **só pelo CPF**: o nome do chamado não é conferido. "
+                       "Confira o CPF com atenção.]")
+        aguardando_solicitante = st.toggle(
+            "Incluir chamados \"Aguardando solicitante\"", value=cfg.get("aguardando_solicitante", False),
+            key="inat_aguardando_solicitante", disabled=not (robo_ok and cfg["api_ok"]),
+            help="Ligado: a lista e o robô também tratam os chamados de inativação com status Aguardando "
+                 "solicitante (por exemplo, os devolvidos para corrigir o CPF). Se o solicitante respondeu com o "
+                 "CPF, vale o CPF da resposta mais recente. Precisa da API. O padrão vem de "
+                 "INCLUIR_AGUARDANDO_SOLICITANTE no .env do robô.")
+        if not cfg["api_ok"]:
+            aguardando_solicitante = False
 modo_teste = modo != "real"
 
 if not tem_operador:
@@ -178,13 +199,16 @@ with aba_atender:
     else:
         # ---------------- 1. pedidos aguardando (API, sem abrir o navegador)
         sit = st.session_state.get("inat_sit")
+        if sit is not None and sit.get("_aguardando_solicitante") != aguardando_solicitante:
+            sit = None  # a chave mudou: consulta de novo com o filtro de status certo
         topo = st.container(horizontal=True, vertical_alignment="center")
         topo.markdown("#### Pedidos aguardando")
         atualizar = topo.button("Atualizar", icon=":material/refresh:", key="inat_atualizar",
                                 disabled=not cfg["api_ok"])
         if cfg["api_ok"] and (sit is None or atualizar):
             with st.spinner("Consultando a SULTS…"):
-                sit = robo.situacao_sults()
+                sit = robo.situacao_sults(aguardando_solicitante=aguardando_solicitante)
+            sit["_aguardando_solicitante"] = aguardando_solicitante
             st.session_state.inat_sit = sit
 
         pedidos = pd.DataFrame()
@@ -204,6 +228,8 @@ with aba_atender:
             b_idx = base[base["cpf"] != ""].drop_duplicates("cpf").set_index("cpf")
 
             def pre_checagem(p):
+                if p.get("situacao") == "AWAITING_REQUESTER" and not p.get("cpf_da_resposta"):
+                    return "⏳ Aguardando solicitante: ainda sem CPF na resposta (robô usa o CPF do formulário)"
                 if p["leitura"] == "cpf_invalido":
                     return "✏️ CPF inválido: pedir correção"
                 if p["leitura"] == "sem_cpf":
@@ -215,11 +241,11 @@ with aba_atender:
                 cpf = v.normalizar_cpf(p["cpf"])
                 if not b_idx.empty and cpf not in b_idx.index:
                     return "⚠️ CPF fora da base local (robô confere)"
-                if not b_idx.empty and _nome_chave(b_idx.loc[cpf, "nome"]) != _nome_chave(p["nome"]):
+                if conferir_nome and not b_idx.empty and _nome_chave(b_idx.loc[cpf, "nome"]) != _nome_chave(p["nome"]):
                     return "⚠️ Nome diferente do cadastro"
                 if p["ultimo_resultado"] in ("parada", "erro", "nao_confirmado"):
                     return "🔁 Parou antes: tentar de novo"
-                return "✅ Pronto"
+                return "✅ Pronto (CPF da resposta do solicitante)" if p.get("cpf_da_resposta") else "✅ Pronto"
 
             pedidos["checagem"] = pedidos.apply(pre_checagem, axis=1)
             n_fila = int((pedidos["onde"] == "fila").sum())
@@ -239,6 +265,7 @@ with aba_atender:
                     "Loja": pedidos["unidade"].where(pedidos["unidade"] != "", pedidos["cnpj"].map(v.formatar_cnpj)),
                     "Solicitante": pedidos["solicitante"],
                     "Onde está": pedidos["onde"].map({"robo": "Com você", "fila": "Na Fila"}),
+                    "Status": pedidos["situacao"].map(STATUS_SULTS).fillna(pedidos["situacao"]),
                     "Pré-checagem": pedidos["checagem"],
                 }),
                 hide_index=True,
@@ -327,7 +354,9 @@ with aba_atender:
                 inicio_exec = datetime.now()
                 saida = executar_com_andamento(
                     lambda: robo.processar_assumidos(modo_teste=modo_teste, limite=1 if quantidade == "proximo" else 0,
-                                                     fechar=fechar, incluir_fila=incluir_fila, operador=ui.operador()),
+                                                     fechar=fechar, incluir_fila=incluir_fila, operador=ui.operador(),
+                                                     conferir_nome=conferir_nome,
+                                                     aguardando_solicitante=aguardando_solicitante),
                     "Robô atendendo os pedidos" if not modo_teste else "Robô em teste")
                 if saida is not None:
                     log, res_proc, fim = saida
@@ -338,7 +367,8 @@ with aba_atender:
                                       "Sucesso" if c["tipo"] in ("ok", "info") else "Falha", ui.operador(),
                                       referencia=f"Chamado {r['chamado']}", cpf=v.mascarar_cpf(r.get("cpf", "")),
                                       nome=r.get("nome", ""), cnpj=r.get("cnpj", ""),
-                                      detalhe=f"{c['titulo']} · {r.get('detalhe', '')}"[:300])
+                                      detalhe=(f"{c['titulo']} · {r.get('detalhe', '')}"
+                                               + ("" if conferir_nome else " · só pelo CPF (nome não conferido)"))[:300])
                     st.session_state.inat_resultado = {
                         "quando": inicio_exec.strftime("%d/%m %H:%M"), "modo": modo, "resultados": tratados,
                         "fim": fim, "log": log,
@@ -489,7 +519,8 @@ with aba_fila:
         def _registrar(r, resultado_ok: bool, acao: str, detalhe: str):
             arm.registrar("Inativação de usuário", acao, "Sucesso" if resultado_ok else "Falha", ui.operador(),
                           referencia=f"Chamado {r['chamado']}", cpf=v.mascarar_cpf(r["cpf"]), nome=r["nome_sults"],
-                          login=r["login"], cnpj=r["cnpj_sults"], detalhe=f"[{rotulos_exec[executor]}] {detalhe}")
+                          login=r["login"], cnpj=r["cnpj_sults"], detalhe=f"[{rotulos_exec[executor]}] {detalhe}"
+                                 + ("" if conferir_nome else " · só pelo CPF (nome não conferido)"))
 
         def _executar_simulacao(lote: pd.DataFrame, barra) -> tuple[list[str], int, int]:
             cli = sults.ClienteSimulado()
@@ -530,7 +561,8 @@ with aba_fila:
                            else "Inativar usuário", mensagem)
 
             saida = executar_com_andamento(
-                lambda: robo.inativar_cpfs(itens, executor == "teste", fechar_manual, operador=ui.operador()),
+                lambda: robo.inativar_cpfs(itens, executor == "teste", fechar_manual, operador=ui.operador(),
+                                           conferir_nome=conferir_nome),
                 "Robô inativando os CPFs conferidos", ao_resultado)
             if saida is None:
                 return None
@@ -702,7 +734,8 @@ with aba_hist:
                 saida = executar_com_andamento(
                     lambda: robo.processar_proximo_chamado(modo_teste, (cfg["fechar"] if cfg["fechar"] != "nao"
                                                                         else "resolver") if not modo_teste else "nao",
-                                                           operador=ui.operador()),
+                                                           operador=ui.operador(), conferir_nome=conferir_nome,
+                                                           aguardando_solicitante=aguardando_solicitante),
                     "Robô original")
                 if saida is not None:
                     log, _, fim = saida

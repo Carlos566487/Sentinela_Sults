@@ -51,10 +51,23 @@ def status(ag) -> int:
         if onde == "outro":
             continue
         numero = str(c.get("id"))
-        cpf_bruto, nome, cnpj, leitura = "", "", "", ""
+        cpf_bruto, nome, cnpj, leitura, corrigido = "", "", "", "", None
         try:
-            achados = ag.sults_api.extrair_dados_formulario(api.timeline(numero))
-            if achados:
+            eventos = api.timeline(numero)
+            achados = ag.sults_api.extrair_dados_formulario(eventos)
+            try:
+                corrigido, _quando = ag.cpf_da_resposta(eventos)
+            except ag.ParadaControlada:
+                corrigido, leitura_resposta = None, "varios_cpfs"
+            else:
+                leitura_resposta = ""
+            if corrigido:  # o solicitante respondeu com o CPF (vale o mais recente)
+                cpf_bruto, leitura = corrigido, "ok"
+                nome = ((achados[0].get("nome") if achados else "") or "").strip()
+                cnpj = "".join(ch for ch in ((achados[0].get("cnpj") if achados else "") or "") if ch.isdigit())
+            elif leitura_resposta:
+                leitura = leitura_resposta
+            elif achados:
                 validos = [a for a in achados if ag.normalizar_cpf(a["cpf"])]
                 escolhido = validos[-1] if validos else achados[-1]
                 cpf_bruto = "".join(ch for ch in escolhido["cpf"] if ch.isdigit())
@@ -72,6 +85,7 @@ def status(ag) -> int:
             "solicitante": (c.get("requesterUser") or {}).get("name") or "",
             "unidade": (c.get("company") or {}).get("name") or "",
             "onde": onde, "cpf": cpf_bruto, "nome": nome, "cnpj": cnpj, "leitura": leitura,
+            "cpf_da_resposta": bool(corrigido),
             "ultimo_resultado": ultimo.get(numero, ""),
         })
     emitir(ok=True, **base, chamados=chamados)

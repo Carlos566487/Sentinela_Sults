@@ -4,14 +4,14 @@
 
 # Sentinela_Sults
 
-**Automação dos chamados de usuários do SULTS: robô RPA + painel web de operação**
+**Automação do ciclo de usuários do SULTS (cadastro e inativação): robô RPA + painel web de operação**
 
-![Versão](https://img.shields.io/badge/versão-3.3-B7002B)
+![Versão](https://img.shields.io/badge/versão-3.11-B7002B)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-Microsoft%20Edge-2EAD33?logo=playwright&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-painel-FF4B4B?logo=streamlit&logoColor=white)
 ![API](https://img.shields.io/badge/SULTS-API%20v2-1C1C21)
-![Testes](https://img.shields.io/badge/testes-64%20passando-2EAD33)
+![Testes](https://img.shields.io/badge/testes-180%20passando-2EAD33)
 ![LGPD](https://img.shields.io/badge/LGPD-dados%20fora%20do%20Git-1C1C21)
 
 Diniz Franchising · Tecnologia da Informação
@@ -26,38 +26,46 @@ Diniz Franchising · Tecnologia da Informação
 2. [Benefícios](#2-benefícios)
 3. [Arquitetura](#3-arquitetura)
 4. [Fluxo de inativação](#4-fluxo-de-inativação)
-5. [Telas do painel](#5-telas-do-painel)
-6. [Requisitos](#6-requisitos)
-7. [Instalação](#7-instalação)
-8. [Configuração](#8-configuração)
-9. [Como usar](#9-como-usar)
-10. [Travas de segurança](#10-travas-de-segurança)
-11. [Rastreabilidade, logs e códigos de saída](#11-rastreabilidade-logs-e-códigos-de-saída)
-12. [Estrutura do repositório](#12-estrutura-do-repositório)
-13. [Testes](#13-testes)
-14. [Segurança e LGPD](#14-segurança-e-lgpd)
-15. [Solução de problemas](#15-solução-de-problemas)
-16. [Histórico de versões](#16-histórico-de-versões)
-17. [Responsáveis e suporte](#17-responsáveis-e-suporte)
+5. [Fluxo de cadastro de colaboradores](#5-fluxo-de-cadastro-de-colaboradores)
+6. [Telas do painel](#6-telas-do-painel)
+7. [Requisitos](#7-requisitos)
+8. [Instalação](#8-instalação)
+9. [Configuração](#9-configuração)
+10. [Como usar](#10-como-usar)
+11. [Travas de segurança](#11-travas-de-segurança)
+12. [Rastreabilidade, logs e códigos de saída](#12-rastreabilidade-logs-e-códigos-de-saída)
+13. [Estrutura do repositório](#13-estrutura-do-repositório)
+14. [Testes](#14-testes)
+15. [Segurança e LGPD](#15-segurança-e-lgpd)
+16. [Solução de problemas](#16-solução-de-problemas)
+17. [Histórico de versões](#17-histórico-de-versões)
+18. [Responsáveis e suporte](#18-responsáveis-e-suporte)
 
 ---
 
 ## 1. Visão geral
 
-O **Sentinela_Sults** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"** abertos no
-SULTS da Óticas Diniz. Ele encontra o chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS,
-**confere o resultado** e só então registra a resposta e encerra o chamado. 
+O **Sentinela_Sults** automatiza o ciclo de usuários do SULTS da Óticas Diniz, da entrada à saída do colaborador:
+
+- **Inativação:** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"**. Encontra o
+  chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS, **confere o resultado** e só então registra
+  a resposta e encerra o chamado. Opcionalmente inativa **só pelo CPF** e trata também os chamados
+  **"Aguardando solicitante"** (com o CPF corrigido lido da resposta do solicitante).
+- **Cadastro:** recebe os pedidos de novos colaboradores (Forms e planilhas enviadas pelos diretores em chamado),
+  confere os dados, **cadastra a pessoa e o login na SULTS** (pela API ou pela tela, como a equipe faria à mão),
+  cria o **e-mail corporativo no cPanel**, abre e conclui os chamados **"Solicitação de Criação de Usuário"** e
+  registra tudo na planilha de cadastros.
 
 Tudo fica em **uma única pasta** (`C:\Agentes\Sentinela_Sults`, que é também a cópia deste repositório), com um
 ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 
 | Componente | Pasta | Tecnologia | Papel |
 |---|---|---|---|
-| **Robô de inativação** | [`robo/`](robo/) | Python · Playwright (Edge) · API v2 do SULTS | Executa o processo no SULTS: assume, inativa, confere e encerra |
+| **Robô** | [`robo/`](robo/) | Python · Playwright (Edge) · API v2 do SULTS · API do cPanel | Executa os processos no SULTS: inativa e encerra chamados; cadastra pessoas e logins; cria e-mails; abre e conclui chamados de criação |
 | **Painel de Automação SULTS** | [`painel/`](painel/) | Python · Streamlit | Interface da equipe: mostra os pedidos, roda o robô e mostra o resultado com o próximo passo |
 
-> **Em uma frase:** a equipe abre o painel, confere os pedidos aguardando, escolhe **Teste** ou **Produção** e
-> clica em **Atender**. O robô faz o resto e devolve o resultado de cada chamado.
+> **Em uma frase:** a equipe abre o painel, confere os pedidos, escolhe **Teste** ou **Produção** e clica em
+> **Atender** (inativação) ou **Cadastrar** (cadastro). O robô faz o resto e devolve o resultado de cada pedido.
 
 ---
 
@@ -70,6 +78,9 @@ ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 | Sem registro padronizado do que foi feito | Rastreabilidade em CSV: chamado, CPF, início, fim, tentativas e resultado |
 | Chamados com dados errados ficam parados | Devolução ao solicitante com mensagem pronta, com um clique |
 | Visão dispersa da fila | Página **Chamados na SULTS** com os chamados por assunto e situação |
+| Cadastro manual tela a tela, com risco de esquecer o login, o e-mail ou o chamado | O robô cria pessoa, vínculo com a loja, cargo, visão e login; o painel cria o e-mail e conclui os chamados |
+| Mesma pessoa pedida duas vezes gera dois logins e duas caixas de e-mail | CPF já recebido em outro pedido **bloqueia** o recebimento da planilha |
+| Pedido marcado como concluído sem a pessoa existir na SULTS | **Concluir** só libera quem o robô já criou na SULTS |
 
 ---
 
@@ -85,18 +96,23 @@ flowchart LR
         P1["Inativação de usuário<br/>Teste · Produção"]
         P2["Chamados na SULTS<br/>somente leitura"]
         P3["Histórico e<br/>chamados encerrados"]
+        P4["Cadastro de colaboradores<br/>fila · planilhas · e-mails"]
     end
 
     subgraph Robo["robo/ · Python"]
         R1["agente_inativacao_sults.py<br/>passos 1 a 32"]
         R2["sults_api.py<br/>cliente da API v2"]
         R3[("historico/<br/>rastreabilidade.csv")]
+        R4["cadastro_tela.py<br/>cadastro_colaboradores.py"]
+        R5["abertura_chamados.py<br/>cpanel_api.py"]
     end
 
     subgraph SULTS["SULTS · Óticas Diniz"]
         S1["Tela web<br/>Chamados · Colaboradores"]
         S2["API v2<br/>chamados e interações"]
     end
+
+    CP["cPanel<br/>e-mail corporativo"]
 
     U --> Painel
     P1 -- "processo separado<br/>trava de execução única" --> R1
@@ -106,6 +122,12 @@ flowchart LR
     R2 -- "HTTPS + token" --> S2
     R1 --> R3
     P3 --> R3
+    P4 -- "processo separado" --> R4
+    P4 --> R5
+    R4 -- "Microsoft Edge<br/>(Nova Pessoa)" --> S1
+    R4 --> R2
+    R5 --> R2
+    R5 -- "HTTPS + token" --> CP
 ```
 
 **Por que híbrido (API + navegador)?** A API v2 do SULTS permite **buscar, ler e encerrar** chamados, mas não tem
@@ -116,9 +138,12 @@ Microsoft Edge, e a API confere cada uma delas.
 |---|---|---|
 | Buscar os pedidos de inativação | API | — |
 | Assumir o chamado da Fila | Tela | API confirma o responsável (até 5 tentativas) |
-| Ler o CPF do colaborador | API (timeline); tela como alternativa | Dígitos verificadores |
+| Ler o CPF do colaborador | API (timeline: formulário e respostas do solicitante); tela como alternativa | Dígitos verificadores |
 | Inativar a pessoa | Tela | Botão verde **"Ativar Pessoa"** na tela |
 | Responder e encerrar o chamado | API | Só com a garantia da inativação |
+| Cadastrar pessoa e login | Tela (Nova Pessoa) ou API (módulo Empresas) | Id da pessoa no endereço salvo |
+| Criar o e-mail corporativo | API do cPanel | Sem duplicar caixa nem usar login de outra pessoa |
+| Abrir e concluir chamados de criação | API | Sem duplicar (busca por título antes de abrir) |
 
 ---
 
@@ -134,12 +159,12 @@ flowchart TD
     E --> E2{"API confirma<br/>o responsável?"}
     E2 -- não --> PARADA
     E2 -- sim --> F
-    D -- "sim (Recebido)" --> F["Ler o CPF do colaborador"]
+    D -- "sim (Recebido)" --> F["Ler o CPF do colaborador<br/>(resposta do solicitante vale<br/>sobre o formulário)"]
     F --> G{"CPF válido e único?"}
     G -- não --> CORR["Parada: pedir correção<br/>ao solicitante"]
     G -- sim --> H["Registrar rastreabilidade<br/>(antes de alterar)"]
     H --> I["Abrir Colaboradores<br/>e verificar o CPF"]
-    I --> J{"CPF cadastrado e<br/>nome confere?"}
+    I --> J{"CPF cadastrado e nome confere?<br/>(nome só com 'Conferir o nome' ligado)"}
     J -- não --> PARADA["Parada de segurança<br/>(ninguém é inativado)"]
     J -- sim --> K{"Modo"}
     K -- Teste --> T["Clica em 'Não'<br/>Teste OK"]
@@ -185,6 +210,29 @@ sequenceDiagram
     P-->>Op: Resultado e próximo passo de cada chamado
 ```
 
+### Opções da inativação (v3.10 e v3.11)
+
+| Chave no painel | Padrão (`robo/.env`) | Efeito |
+|---|---|---|
+| **Conferir o nome do colaborador** | `CONFERIR_NOME=true` | Ligada: o robô compara o nome do chamado com o nome que a SULTS mostra para o CPF e para se forem diferentes. **Desligada: inativa só pelo CPF** (o histórico anota "só pelo CPF (nome não conferido)") |
+| **Incluir chamados "Aguardando solicitante"** | `INCLUIR_AGUARDANDO_SOLICITANTE=false` | Ligada (só com a API): a lista e o robô também tratam os chamados devolvidos ao solicitante. A tabela mostra a coluna **Status** |
+
+A escolha vale só para aquela execução: o painel a passa ao robô como variável de ambiente e o `.env` não é
+alterado.
+
+**CPF corrigido na resposta do solicitante.** Quando o chamado é devolvido para correção, o solicitante responde
+em texto livre. O robô passa a ler o CPF dessas respostas (públicas, depois do formulário, de quem não é o robô) e
+o CPF válido **mais recente** vale sobre o do formulário. Dois CPFs diferentes na mesma resposta = parada para
+conferência. Na pré-checagem do painel:
+
+| Pré-checagem | Significado |
+|---|---|
+| ✅ Pronto (CPF da resposta do solicitante) | A correção foi encontrada na resposta |
+| ⏳ Aguardando solicitante: ainda sem CPF na resposta | Ainda sem resposta com CPF; o robô usaria o CPF do formulário |
+
+> ⚠️ Com "Conferir o nome" desligado, um chamado devolvido por **nome divergente** seria inativado pelo CPF.
+> Confira antes de rodar em Produção.
+
 ### Situação do chamado ao longo do processo
 
 ```mermaid
@@ -196,21 +244,101 @@ stateDiagram-v2
     Resolvido --> Concluído: opção "Resolver e concluir"
     Recebido --> AguardandoSolicitante: dados errados (pedir correção)
     AguardandoSolicitante --> Recebido: solicitante corrige
+    AguardandoSolicitante --> Resolvido: chave "Incluir Aguardando solicitante" (CPF da resposta)
     Recebido --> Recebido: parada de segurança (tratar manualmente)
     Concluído --> [*]
 ```
 
 ---
 
-## 5. Telas do painel
+## 5. Fluxo de cadastro de colaboradores
+
+Página **Cadastro de colaboradores** do painel. Os pedidos chegam por dois caminhos e vão para uma fila única:
+
+| Origem | Como chega | Identificação no painel |
+|---|---|---|
+| **Forms** | Planilha de controle (Power Automate) | Número do pedido |
+| **Planilha do diretor** | Anexo de um chamado; recebida na aba *Receber planilha*, com prévia e conferência linha a linha | `CH<chamado>-L<linha>` |
+
+```mermaid
+flowchart TD
+    A([Pedido recebido]) --> B["Conferência no painel<br/>CPF, nome completo, celular, e-mail,<br/>CNPJ da loja, cargo"]
+    B --> B2{"CPF já recebido<br/>em outro pedido?"}
+    B2 -- sim --> X["Recebimento bloqueado<br/>(evita 2º login e 2º e-mail)"]
+    B2 -- não --> C["Fila de cadastro<br/>login e senha provisória sugeridos"]
+    C --> D["1 · Cadastrar na SULTS<br/>(robô: tela ou API)"]
+    D --> E{"Resultado"}
+    E -- criado --> F["2 · Concluir<br/>e-mail no cPanel · chamado · status Cadastrado"]
+    E -- "CPF já existe na SULTS" --> P["Pendência: nada é alterado<br/>(conferir a pessoa existente)"]
+    E -- "dado inválido" --> Q["Corrigir o dado e rodar de novo<br/>(nada foi salvo)"]
+    F --> G([Planilha de cadastros atualizada])
+
+    classDef ok fill:#E7F5EC,stroke:#2EAD33,color:#1C1C21
+    classDef stop fill:#FDECEF,stroke:#B7002B,color:#1C1C21
+    class G ok
+    class X,P,Q stop
+```
+
+### Cadastro pela tela (`robo/cadastro_tela.py`)
+
+O robô faz no Microsoft Edge o mesmo caminho que a equipe faz à mão. Os passos foram mapeados a partir de uma
+gravação do Playwright e dos prints da tela (que ficam fora do Git por conterem dados pessoais):
+
+| Passo | Tela da SULTS | O que o robô faz |
+|---|---|---|
+| `abrir_cadastro` | + Nova Pessoa (`/pessoa/i/novo/2`) | Abre pelo endereço direto; se não abrir, vai pelo menu Unidades › Colaboradores |
+| `buscar_cpf` | CPF › Verificar CPF | Pessoa nova: segue. **CPF já existente: para sem alterar nada** e informa nome e código |
+| `preencher_pessoa` | Nome, Email, Celular | Digita e confere o que ficou no campo (máscaras) |
+| `vincular_unidade` | Empresa › Qualificação › Cargo | Ver abaixo; qualificação padrão **Funcionário**; cargo da planilha casado com a lista da SULTS |
+| `criar_login` | Visão › Usuário do Login › Senha manual | Visão padrão `CADASTRO_VISAO_PADRAO`; a senha provisória **nunca** vai para log ou print |
+| `salvar` / `confirmar` | Salvar | Só em Produção; o id da pessoa sai do endereço `/pessoa/i/editar/rapido/2/<id>`. A SULTS envia login e senha ao e-mail da pessoa |
+
+**Empresa pelo CNPJ (correção v3.9.1).** Clica em "Selecione uma empresa." › clica na caixa **Pesquisar...** ›
+digita o CNPJ › clica na **lupa ao lado da caixa** › espera a lista inicial ser trocada pelo resultado › confirma
+clicando na opção da loja (círculo à direita) › segue para a Qualificação. Antes da correção o robô clicava no
+primeiro botão da janela, que é o **X de fechar**, e todos os cadastros paravam em "loja não encontrada". Se a
+pesquisa trouxer mais de uma loja, o pedido volta como "dado inválido" com os nomes encontrados.
+
+No modo **Teste** o robô preenche a tela inteira e **não clica em Salvar**.
+
+### Travas do cadastro (v3.9)
+
+| Trava | Por quê |
+|---|---|
+| **Concluir só depois do Cadastrar** (Teste/Produção) | O Concluir cria o e-mail, fecha o chamado e marca "Cadastrado". Sem a pessoa na SULTS, o pedido ficava marcado como feito sem existir |
+| **CPF já recebido bloqueia a planilha** | O CPF que já está em outro pedido (planilha de diretor, Forms ou planilha de cadastros) impede o recebimento; o aviso mostra o chamado e a linha de origem |
+| **Seleção no lote** | O diálogo "Cadastrar na SULTS" tem uma caixa por pessoa e filtro por chamado; em Produção começa sem ninguém marcado (recomendado: uma pessoa primeiro) |
+| **CPF já existente na SULTS** | Volta como pendência, sem alterar o cadastro existente |
+| **Dado inválido** (loja, cargo ou visão inexistente; campo recusado) | Nada é salvo; o lote continua com o próximo |
+
+### Depois do cadastro
+
+- **E-mail corporativo** (`robo/cpanel_api.py`): caixa `login@<domínio>` criada com a mesma senha provisória da
+  SULTS, sem duplicar e sem usar o login de outra pessoa. Também há geração de e-mails avulsos.
+- **Chamados:** o chamado "Solicitação de Criação de Usuário" de cada colaborador é aberto e concluído pela API;
+  na planilha do diretor, o chamado dele recebe nome, login e senha provisória e é concluído no fim.
+- **Planilha de cadastros** (`painel/dados/Cadastros_SULTS.xlsx`, fora do Git): login, e-mail e senha provisória
+  de cada cadastro. A senha **não** vai para log nem histórico.
+
+---
+
+## 6. Telas do painel
 
 ### Inativação de usuário
 
-Situação do robô, **Modo de execução** (Teste/Produção), pedidos aguardando com pré-checagem e o cartão
-**Atender** com três escolhas: **De onde**, **Quantos** e **Depois de inativar**. A linha de resumo mostra o que vai
-acontecer antes do clique.
+Situação do robô, **Modo de execução** (Teste/Produção), as chaves **Conferir o nome do colaborador** e
+**Incluir chamados "Aguardando solicitante"**, pedidos aguardando com pré-checagem e status, e o cartão **Atender**
+com três escolhas: **De onde**, **Quantos** e **Depois de inativar**. A linha de resumo mostra o que vai acontecer
+antes do clique.
 
 ![Painel · Inativação de usuário](docs/imagens/painel_inativacao.png)
+
+### Cadastro de colaboradores
+
+Abas **Fila** (pedidos prontos, conferência individual e em lote), **Receber planilha** (prévia da planilha do
+diretor com as pendências de cada linha), **Gerar e-mails** (caixas avulsas no cPanel) e **Planilha de cadastros**.
+Escolhas de execução: modo do cadastro (**Manual**, **Teste**, **Produção**) e meio (**Pela tela** ou **API**).
+Ordem de trabalho: **1) Cadastrar na SULTS**, **2) Concluir**.
 
 ### Chamados na SULTS
 
@@ -229,7 +357,7 @@ Visão geral dos pedidos de acesso, alertas da planilha de controle e últimas a
 
 ---
 
-## 6. Requisitos
+## 7. Requisitos
 
 | Item | Versão / observação |
 |---|---|
@@ -242,14 +370,14 @@ Visão geral dos pedidos de acesso, alertas da planilha de controle e últimas a
 
 ---
 
-## 7. Instalação
+## 8. Instalação
 
 ```powershell
 cd C:\Agentes
 git clone https://github.com/Carlos566487/Sentinela_Sults.git
 cd Sentinela_Sults
 .\instalar.bat                  # cria o .venv único e instala robô + painel (versões fixas)
-notepad robo\.env               # preencha conforme a seção 8 (criado a partir do .env.example)
+notepad robo\.env               # preencha conforme a seção 9 (criado a partir do .env.example)
 ```
 
 | Atalho (raiz) | O que faz |
@@ -261,12 +389,12 @@ notepad robo\.env               # preencha conforme a seção 8 (criado a partir
 Informe seu nome em **Operador**, na barra lateral do painel, antes de executar ações.
 
 > As versões das bibliotecas são fixas em `robo/requirements.txt` e `painel/requirements.txt` (validadas em
-> produção). Atualize-as só depois de rodar os testes (seção 13): o pandas 3.1, por exemplo, quebra a leitura da
+> produção). Atualize-as só depois de rodar os testes (seção 14): o pandas 3.1, por exemplo, quebra a leitura da
 > planilha.
 
 ---
 
-## 8. Configuração
+## 9. Configuração
 
 Toda a configuração do robô fica no arquivo **`robo/.env`** (nunca vai para o Git). Modelo completo em
 [`robo/.env.example`](robo/.env.example).
@@ -285,12 +413,28 @@ SULTS_CATEGORIA_INATIVACAO_ID=   # id do assunto          -> ferramentas/descobr
 
 # Comportamento
 MODO_TESTE=false                 # o painel define por execução (Teste/Produção)
-CONFERIR_NOME=true
+CONFERIR_NOME=true               # padrão da chave "Conferir o nome" (false = inativa só pelo CPF)
+INCLUIR_AGUARDANDO_SOLICITANTE=false   # padrão da chave "Incluir Aguardando solicitante"
 MAX_TENTATIVAS=3
 MAX_VOLTAS=20
 FECHAR_CHAMADO=resolver          # nao | resolver | concluir
 MENSAGEM_ENCERRAMENTO=Informamos que a remoção do usuário foi realizada com sucesso no sistema SULTS.
+
+# Cadastro de colaboradores
+CRIACAO_CATEGORIA_ID=9           # assunto "Solicitação de Criação de Usuário"
+CRIACAO_DEPARTAMENTO_ID=16
+CRIACAO_DIRECAO=COMPANY_TO_ADMIN
+CADASTRO_TIPO_PADRAO=EMPLOYEE    # cadastro pela API (módulo Empresas)
+CADASTRO_VISAO_PADRAO=Colaborador - Universidade Diniz   # cadastro pela tela
+
+# E-mail corporativo (cPanel). Sem estas variáveis o cadastro segue sem criar e-mail
+CPANEL_FRANQUIAS_URL=
+CPANEL_FRANQUIAS_USUARIO=
+CPANEL_FRANQUIAS_TOKEN=          # só no .env; nunca em log
+CPANEL_FRANQUIAS_DOMINIO=
 ```
+
+> O cadastro pela tela exige `HEADLESS=false`: a SULTS recusa navegador sem janela ("Requisição inválida").
 
 Variáveis do painel (opcionais):
 
@@ -307,7 +451,7 @@ O nome, o componente e a versão exibidos no painel ficam em [`painel/config.py`
 
 ---
 
-## 9. Como usar
+## 10. Como usar
 
 ### Rotina recomendada
 
@@ -346,6 +490,13 @@ flowchart LR
 | ⛔ Parada de segurança | CPF não cadastrado ou responsável não confirmado | Tratar o chamado manualmente |
 | ⚠️ Inativado, chamado não encerrado | A API falhou ao encerrar | Encerrar manualmente na SULTS |
 
+### Cadastro de colaboradores
+
+1. Receba a planilha do diretor (aba *Receber planilha*) e corrija as pendências apontadas na prévia.
+2. Na **Fila**, escolha **Produção** e **Pela tela** e clique em **Cadastrar N pela tela**.
+3. No diálogo, filtre o chamado e marque **uma** pessoa; confira na SULTS e depois rode as demais.
+4. Use **Concluir** por último (e-mail, chamado e status Cadastrado).
+
 ### Pelo terminal (sem o painel)
 
 ```powershell
@@ -355,7 +506,7 @@ flowchart LR
 
 ---
 
-## 10. Travas de segurança
+## 11. Travas de segurança
 
 O robô **para sem inativar ninguém** quando:
 
@@ -363,7 +514,8 @@ O robô **para sem inativar ninguém** quando:
 |---|---|
 | CPF ausente, duplicado ou com dígitos verificadores inválidos | Evita inativar a pessoa errada |
 | CPF não cadastrado no SULTS | O robô nunca cria cadastro novo |
-| Nome do chamado diferente do cadastro (`CONFERIR_NOME=true`) | Pode ser erro de digitação no chamado |
+| Nome do chamado diferente do cadastro (com "Conferir o nome" ligado) | Pode ser erro de digitação no chamado |
+| Resposta do solicitante com dois CPFs diferentes | Não dá para saber qual é o correto |
 | A API não confirma o robô como responsável depois de "Assumir" | Não age sobre chamado que não ficou com ele |
 | Botão "Assumir" não encontrado | Salva o HTML da tela para diagnóstico |
 
@@ -376,10 +528,12 @@ Outras garantias:
 - **Execução única:** o painel usa uma trava (`dados/robo.lock`) para que dois operadores não rodem o robô ao mesmo
   tempo, e encerra a execução que passar de `SULTS_ROBO_TEMPO_MAXIMO_MIN`.
 - **Fila não trava:** chamados que pararam antes vão para o fim da fila e não bloqueiam os demais.
+- **Cadastro:** veja as [travas do cadastro](#travas-do-cadastro-v39) (Concluir só depois do Cadastrar, CPF
+  repetido, seleção no lote, CPF já existente na SULTS).
 
 ---
 
-## 11. Rastreabilidade, logs e códigos de saída
+## 12. Rastreabilidade, logs e códigos de saída
 
 **Rastreabilidade** (`robo/historico/rastreabilidade.csv`, separado por `;`, abre no Excel). A linha é gravada
 **antes** de qualquer alteração no SULTS e atualizada no final. Exemplo com dados fictícios:
@@ -412,10 +566,11 @@ id_tratamento;chamado;cpf_formatado;colaborador;inicio;fim;tentativas;resultado;
 | `3` | Parada de segurança (verificar o chamado manualmente) |
 | `4` | Inativação não confirmada após `MAX_TENTATIVAS` |
 | `5` | Pessoa inativada, mas a API falhou ao encerrar o chamado |
+| `6` | Cadastro pela tela: passo ainda não mapeado (`cadastro_tela.py`) |
 
 ---
 
-## 12. Estrutura do repositório
+## 13. Estrutura do repositório
 
 ```text
 C:\Agentes\Sentinela_Sults/
@@ -426,25 +581,31 @@ C:\Agentes\Sentinela_Sults/
 ├── requirements.txt               # junta robo/ e painel/ (requirements-dev.txt: + pytest)
 ├── .venv/                         # ambiente Python único            (fora do Git)
 ├── docs/imagens/                  # telas usadas no README
+├── docs/apis/                     # análises das APIs da SULTS e do cPanel
+├── docs/telas/                    # prints do mapeamento da tela  (fora do Git: dados pessoais)
 ├── robo/                          # robô
 │   ├── agente_inativacao_sults.py # inativação completa (passos 1 a 32)
-│   ├── abertura_chamados.py       # abertura de chamados de criação de usuário
+│   ├── abertura_chamados.py       # chamados de criação: abrir, encerrar, concluir o do diretor, e-mails
+│   ├── cadastro_tela.py           # cadastro de pessoa e login pela tela (Edge)
+│   ├── cadastro_colaboradores.py  # cadastro de pessoa pela API v2 (módulo Empresas)
+│   ├── cpanel_api.py              # e-mail corporativo no cPanel
 │   ├── sults_api.py               # cliente da API v2 do SULTS
 │   ├── .env / .env.example        # configuração e segredos         (.env fora do Git)
 │   ├── historico/                 # rastreabilidade, encerrados, abertos (fora do Git)
 │   ├── logs/  prints/             # log diário e capturas de tela  (fora do Git)
-│   ├── ferramentas/descobrir_ids.py
+│   ├── ferramentas/               # descobrir_ids.py, gravar_tela_cadastro.bat (gravador do Playwright)
+│   ├── mapeamento/                # gravações da tela              (fora do Git)
 │   ├── docs/                      # referência da API e especificação
-│   ├── tests/                     # testes automatizados (57)
+│   ├── tests/                     # testes automatizados (146)
 │   └── README.md                  # manual técnico detalhado do robô
 └── painel/                        # Painel de Automação SULTS
     ├── streamlit_app.py           # entrada do painel e navegação
     ├── config.py                  # caminhos (relativos), nome e versão do projeto
-    ├── app_pages/                 # páginas (Central, Criação, Inativação, Chamados...)
+    ├── app_pages/                 # páginas (Central, Cadastro, Inativação, Chamados...)
     ├── core/                      # integração com o robô, API, regras e marca
     ├── dados/                     # histórico, fila, base SULTS, regras de cargo (só regras no Git)
     ├── .streamlit/config.toml     # tema com a identidade visual Diniz
-    ├── tests/                     # testes automatizados (7)
+    ├── tests/                     # testes automatizados (34)
     └── README.md                  # manual do painel
 
 Fora da pasta, por definição: a planilha Controle_Acesso_SULTS.xlsx (SharePoint da TI, alimentada pelo
@@ -452,18 +613,19 @@ Power Automate). O painel a lê no caminho sincronizado do OneDrive (variável S
 ```
 
 Documentação detalhada: [manual do robô](robo/README.md) · [manual do painel](painel/README.md) ·
-[referência da API SULTS](robo/docs/API_SULTS.md).
+[referência da API SULTS](robo/docs/API_SULTS.md) ·
+[mapeamento do cadastro pela tela](robo/docs/MAPEAMENTO_CADASTRO_TELA.md).
 
 ---
 
-## 13. Testes
+## 14. Testes
 
 ```powershell
 .venv\Scripts\python -m pip install -r requirements-dev.txt   # uma vez (pytest)
 
 # Robô (inclui testes com o Edge em modo headless)
 cd robo
-..\.venv\Scripts\python -m unittest discover -s tests -t .
+..\.venv\Scripts\python -m pytest -q tests
 
 # Painel
 cd ..\painel
@@ -472,15 +634,23 @@ cd ..\painel
 
 | Suíte | Testes | O que cobre |
 |---|---|---|
-| `robo/tests/test_sults_api.py` | 24 | Cliente da API, leitura do CPF, escolha do modo, encerramento e rastreabilidade |
+| `robo/tests/test_sults_api.py` | 30 | Cliente da API, leitura do CPF (formulário e **resposta do solicitante**), status "Aguardando solicitante", escolha do modo, encerramento e rastreabilidade |
 | `robo/tests/test_revisao.py` | 13 | CPF inválido, fila que não trava, pedido de correção, shadow DOM, "Assumir" na Fila e confirmação "Sim" |
-| `robo/tests/test_abertura_chamados.py` | 20 | Criação de chamado (corpo, sem repetição insegura, 429), mensagem no modelo do formulário, sem duplicar |
+| `robo/tests/test_abertura_chamados.py` | 26 | Criação de chamado (corpo, sem repetição insegura, 429), mensagem no modelo do formulário, sem duplicar |
+| `robo/tests/test_cadastro_tela.py` | 13 | Cadastro pela tela: CPF existente, dado inválido segue para o próximo, cargo, celular, e-mail, CNPJ |
+| `robo/tests/test_cadastro_colaboradores.py` | 21 | Cadastro pela API (módulo Empresas) |
+| `robo/tests/test_cpanel.py` | 23 | E-mail corporativo no cPanel, sem duplicar |
+| `robo/tests/test_encerramento_cadastro.py` | 20 | Encerramento do cadastro e chamado do diretor |
+| `painel/tests/test_planilha_diretor.py` | 14 | Leitura e registro das planilhas dos diretores |
+| `painel/tests/test_cadastro_colaboradores.py` | 6 | Dados enviados ao cadastro |
+| `painel/tests/test_planilha_cadastros.py` | 5 | Planilha de cadastros |
 | `painel/tests/test_classificacao.py` | 5 | Classificação dos chamados por assunto e situação |
+| `painel/tests/test_cadastro_tela.py` | 2 | Tradução dos resultados do cadastro pela tela |
 | `painel/tests/test_abertura_chamados.py` | 2 | Linhas enviadas ao robô e leitura dos chamados abertos |
 
 ---
 
-## 14. Segurança e LGPD
+## 15. Segurança e LGPD
 
 - **Credenciais e token só no `.env`**, que está no `.gitignore`. O token **nunca** é escrito em log, print ou
   exceção.
@@ -490,11 +660,14 @@ cd ..\painel
   local, para auditoria.
 - **Dados de exemplo fictícios:** CPFs, nomes e CNPJs presentes em documentos e testes não pertencem a pessoas
   reais.
-- **Ação mínima:** o robô só consulta a tela de cadastro e só altera a situação da pessoa (ativa/inativa).
+- **Ação mínima:** na inativação, o robô só consulta a tela de cadastro e só altera a situação da pessoa
+  (ativa/inativa). No cadastro, nunca altera uma pessoa que já existe na SULTS.
+- **Senha provisória** só na planilha de cadastros (fora do Git); nunca em log, print, histórico ou mensagem de erro.
+- **Prints e gravações** do mapeamento da tela (`docs/telas/`, `robo/mapeamento/`) ficam fora do Git.
 
 ---
 
-## 15. Solução de problemas
+## 16. Solução de problemas
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
@@ -504,12 +677,17 @@ cd ..\painel
 | "Nome divergente" | Nome do chamado diferente do cadastro | Confira e trate manualmente |
 | Código de saída 5 | Falha da API ao encerrar | Encerre o chamado manualmente na SULTS |
 | "Robô trabalhando" não some | Execução anterior em andamento | Aguarde ou espere o tempo máximo; a trava é liberada sozinha |
+| Cadastro: "loja com CNPJ ... não encontrada" em todos os pedidos | Versão anterior à 3.9.1 (fechava a janela de pesquisa) | Atualize; se for um pedido só, confira o CNPJ da loja |
+| Cadastro: "CPF já cadastrado na SULTS" | A pessoa já existe | Confira o cadastro existente; nada foi alterado |
+| Planilha do diretor bloqueada por "CPF já recebido" | A pessoa já está em outro pedido | Tire a linha da planilha ou remova o pedido anterior |
+| Concluir desativado | A pessoa ainda não foi criada na SULTS | Use primeiro **Cadastrar na SULTS** |
+| Chamado "Aguardando solicitante" não aparece | Chave desligada ou API desligada | Ligue **Incluir chamados "Aguardando solicitante"** |
 
 Mais casos no [manual do robô](robo/README.md#13-solução-de-problemas).
 
 ---
 
-## 16. Histórico de versões
+## 17. Histórico de versões
 
 ```mermaid
 timeline
@@ -526,11 +704,26 @@ timeline
         : Painel com modos Teste e Produção
     3.3 : Abertura de chamados de criação de usuário
         : Pasta única e ambiente Python único
+    3.4-3.8 : Cadastro de colaboradores (API, planilhas)
+            : E-mail corporativo no cPanel
+    3.9 : Cadastro pela tela da SULTS
+        : Travas do cadastro
+    3.10-3.11 : Inativação só pelo CPF
+              : Chamados Aguardando solicitante
 ```
 
 | Versão | Destaques |
 |---|---|
-| **3.3** | **Abertura de chamados "Solicitação de Criação de Usuário"** pela API a partir da planilha (robô e painel), sem duplicar e sem repetição insegura. **Pasta única** `C:\Agentes\Sentinela_Sults` (robô + painel + dados), ambiente Python único, caminhos relativos, atalhos `instalar.bat` / `iniciar_painel.bat` / `executar_robo.bat` e versões de bibliotecas fixas |
+| **3.11** | **Inativação: chamados "Aguardando solicitante"**. Chave no painel (`INCLUIR_AGUARDANDO_SOLICITANTE`) que inclui esses chamados na lista e no robô (só com a API), coluna **Status** na lista e leitura do **CPF corrigido na resposta do solicitante** (o mais recente vale sobre o do formulário; dois CPFs na mesma resposta = parada) |
+| 3.10 | **Inativação só pelo CPF, opcional**: chave *Conferir o nome do colaborador* no painel (`CONFERIR_NOME` por execução); histórico anota quando o nome não foi conferido |
+| 3.9.1 | **Correção da busca da Empresa pelo CNPJ** no cadastro pela tela: o robô clicava no X de fechar a janela de pesquisa; agora usa a caixa Pesquisar, a lupa ao lado, espera o resultado e confirma na opção da loja |
+| 3.9 | **Cadastro pela tela mapeado** (Nova Pessoa › CPF › dados › Empresa › Qualificação › Cargo › Visão › Login › Senha › Salvar). Travas: **Concluir só depois do Cadastrar**, **CPF repetido bloqueia a planilha**, seleção por pessoa no lote, CPF existente na SULTS sem alteração |
+| 3.8 | Cadastro em abas (fila, receber planilha, gerar e-mails, planilha de cadastros); e-mails avulsos no cPanel; cadastro direto sem chamado; início do cadastro pela tela e gravador de telas |
+| 3.7 | Senha provisória no padrão da planilha do diretor; planilha única de cadastros; chamados de criação como COMPANY_TO_ADMIN |
+| 3.6 | E-mail corporativo do colaborador no cPanel, com a mesma senha provisória |
+| 3.5 | Cadastro pelas duas planilhas (Forms e diretor), com chamado por colaborador e conclusão do chamado do diretor |
+| 3.4 | Cadastro real de colaboradores pela API v2 (módulo Empresas) |
+| 3.3 | **Abertura de chamados "Solicitação de Criação de Usuário"** pela API a partir da planilha (robô e painel), sem duplicar e sem repetição insegura. **Pasta única** `C:\Agentes\Sentinela_Sults` (robô + painel + dados), ambiente Python único, caminhos relativos, atalhos `instalar.bat` / `iniciar_painel.bat` / `executar_robo.bat` e versões de bibliotecas fixas |
 | 3.2 | Correções de produção: leitura do CPF e do "Assumir" dentro dos web components do SULTS; parada imediata para CPF inválido; devolução ao solicitante; fila que não trava. Painel com modos **Teste/Produção**, cartão **Atender** em três escolhas e página **Chamados na SULTS** |
 | 3.1 | Projeto batizado de **Sentinela_Sults** |
 | 3.0 | Modo híbrido API + navegador; encerramento do chamado pela API; código de saída 5 |
@@ -541,7 +734,7 @@ Histórico completo no [manual do robô](robo/README.md#16-histórico-de-versõe
 
 ---
 
-## 17. Responsáveis e suporte
+## 18. Responsáveis e suporte
 
 | Papel | Área |
 |---|---|

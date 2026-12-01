@@ -17,11 +17,12 @@ ARQ_HISTORICO = config.DADOS / "historico.csv"
 ARQ_INATIVACAO = config.DADOS / "fila_inativacao.csv"
 ARQ_REGRAS = config.DADOS / "regras_cargo.csv"
 
-COLS_STATUS = ["id", "status", "login_criado", "data_liberacao", "responsavel", "observacoes", "atualizado_em"]
+COLS_STATUS = ["id", "status", "login_criado", "data_liberacao", "responsavel", "observacoes", "atualizado_em",
+               "colaborador_id"]  # colaborador_id = pessoa já criada na SULTS pela API (falta concluir)
 COLS_HIST = ["quando", "fluxo", "referencia", "cpf", "nome", "login", "cnpj", "acao", "resultado", "responsavel", "detalhe"]
 COLS_INAT = ["item", "chamado", "recebido_em", "cpf", "nome_informado", "cnpj_solicitante", "solicitante",
              "status", "executado_em", "observacoes"]
-COLS_REGRAS = ["cargo", "visao", "qualificacao"]
+COLS_REGRAS = ["cargo", "visao", "qualificacao", "job_title_id"]  # job_title_id = código do cargo na SULTS
 
 REGRAS_PADRAO = [
     ("Vendedor(a) / Consultor(a) de Vendas", config.VISAO_PADRAO, "Funcionário"),
@@ -137,7 +138,7 @@ def inativacao_existente(chamado: str, cpf: str) -> bool:
 # ------------------------------------------------------------------ regras cargo → visão
 def ler_regras() -> pd.DataFrame:
     if not ARQ_REGRAS.exists():
-        _gravar(pd.DataFrame(REGRAS_PADRAO, columns=COLS_REGRAS), ARQ_REGRAS)
+        _gravar(pd.DataFrame([(*r, "") for r in REGRAS_PADRAO], columns=COLS_REGRAS), ARQ_REGRAS)
     return _ler(ARQ_REGRAS, COLS_REGRAS)
 
 

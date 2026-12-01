@@ -184,6 +184,57 @@ class TestExtracaoCPF(unittest.TestCase):
         self.assertEqual(sults_api.extrair_dados_formulario([{"comment": {"messageHtml": "<p>Olá</p>"}}]), [])
 
 
+class TestRespostaDoSolicitante(unittest.TestCase):
+    """Chamado 'Aguardando solicitante': o CPF corrigido vem numa resposta em texto livre."""
+    FORM = {"createdAt": "2026-12-01T10:00:00", "user": {"id": 9},
+            "comment": {"messageHtml": "<p><b>Nome completo do colaborador</b><br>Jenifer Isabel de Almeida</p>"
+                                       "<p><b>CPF do colaborador</b><br>200.300.400-95</p>"}}
+    PEDIDO = {"createdAt": "2026-12-01T11:00:00", "user": {"id": 55},
+              "comment": {"messageHtml": "<p>CPF inválido: 200.***.***-95. Responda com o CPF correto</p>"}}
+
+    def _resposta(self, texto, quando="2026-12-01T12:00:00", privada=False, autor=9):
+        return {"createdAt": quando, "user": {"id": autor}, "comment": {"messageHtml": texto, "private": privada}}
+
+    def test_resposta_com_cpf_vale(self):
+        eventos = [self.FORM, self.PEDIDO, self._resposta("<p>Segue o CPF correto: 200.300.400-94</p>")]
+        with mock.patch.object(ag, "SULTS_API_USUARIO_ID", "55"):
+            self.assertEqual(ag.cpf_da_resposta(eventos), ("20030040094", "2026-12-01T12:00:00"))
+
+    def test_resposta_mais_recente_vence(self):
+        eventos = [self.FORM, self._resposta("20030040094"), self._resposta("cpf 52998224725", "2026-12-01T13:00")]
+        with mock.patch.object(ag, "SULTS_API_USUARIO_ID", "55"):
+            self.assertEqual(ag.cpf_da_resposta(eventos)[0], "52998224725")
+
+    def test_ignora_robo_privada_cpf_invalido_e_antes_do_formulario(self):
+        eventos = [self._resposta("20030040094", "2026-12-01T09:00"), self.FORM,
+                   self._resposta("20030040094", autor=55), self._resposta("20030040094", privada=True),
+                   self._resposta("CPF 200.300.400-95 (mesmo de antes, inválido)")]
+        with mock.patch.object(ag, "SULTS_API_USUARIO_ID", "55"):
+            self.assertEqual(ag.cpf_da_resposta(eventos), (None, ""))
+
+    def test_dois_cpfs_na_resposta_para(self):
+        eventos = [self.FORM, self._resposta("20030040094 ou 52998224725")]
+        with mock.patch.object(ag, "SULTS_API_USUARIO_ID", "55"), self.assertRaises(ag.ParadaControlada):
+            ag.cpf_da_resposta(eventos)
+
+    def test_captar_usa_cpf_da_resposta(self):
+        api = mock.MagicMock()
+        api.timeline.return_value = [self.FORM, self._resposta("CPF correto 200.300.400-94")]
+        with mock.patch.multiple(ag, SULTS_API_USUARIO_ID="55", CONFERIR_NOME=True):
+            dados, origem = ag.captar_dados_api_ou_tela(api, mock.MagicMock(), "100")
+        self.assertEqual((dados["cpf"], dados["nome"], origem), ("20030040094", "Jenifer Isabel de Almeida", "api"))
+
+    def test_status_aguardando_solicitante_pelo_ambiente(self):
+        import importlib
+        import os
+        with mock.patch.dict(os.environ, {"INCLUIR_AGUARDANDO_SOLICITANTE": "true"}):
+            m = importlib.reload(ag)
+            self.assertIn("AWAITING_REQUESTER", m.STATUS_BUSCA_API)
+        with mock.patch.dict(os.environ, {"INCLUIR_AGUARDANDO_SOLICITANTE": "false"}):
+            m = importlib.reload(ag)
+            self.assertEqual(m.STATUS_BUSCA_API, "NEW,IN_PROGRESS,AWAITING_ASSIGNEE")
+
+
 # ---------------------------------------------------------------------------
 # 3. Agente: escolha do modo, busca, fechamento e rastreabilidade
 # ---------------------------------------------------------------------------

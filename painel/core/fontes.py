@@ -147,6 +147,37 @@ def _ler_base(caminho: str, _mtime_chave: float) -> pd.DataFrame:
     return df[list(dict.fromkeys(mapa.values()))].reset_index(drop=True)
 
 
+@st.cache_data(show_spinner=False)
+def _ler_codigos_unidades(caminho: str, _mtime_chave: float) -> dict:
+    """Pares CNPJ -> "Unidade ID" da exportação Pessoas. Pessoas com várias lojas trazem as listas separadas por
+    vírgula, na mesma ordem nas duas colunas. CNPJ com mais de um código é descartado (ambíguo)."""
+    df = pd.read_excel(caminho, dtype=str, usecols=lambda c: str(c).strip() in ("CNPJ", "Unidade ID")).fillna("")
+    df.columns = [str(c).strip() for c in df.columns]
+    if not {"CNPJ", "Unidade ID"} <= set(df.columns):
+        return {}
+    pares = {}
+    for cnpjs, ids in zip(df["CNPJ"], df["Unidade ID"]):
+        cs, us = [c.strip() for c in cnpjs.split(",")], [u.strip() for u in ids.split(",")]
+        if len(cs) != len(us):
+            continue
+        for c, u in zip(cs, us):
+            c = v.normalizar_cnpj(c)
+            if len(c) == 14 and u.isdigit():
+                pares.setdefault(c, set()).add(u)
+    return {c: next(iter(u)) for c, u in pares.items() if len(u) == 1}
+
+
+def codigos_unidades() -> dict:
+    """{CNPJ: código da unidade na SULTS (companyId)} da Base SULTS mais recente ({} se não houver)."""
+    arquivos = arquivos_base_sults()
+    if not arquivos:
+        return {}
+    try:
+        return _ler_codigos_unidades(str(arquivos[0]), _mtime(arquivos[0]))
+    except Exception:  # noqa: BLE001  (arquivo aberto ou fora do formato da exportação)
+        return {}
+
+
 def base_sults() -> tuple[pd.DataFrame, Path | None]:
     arquivos = arquivos_base_sults()
     if arquivos:
