@@ -99,6 +99,10 @@ def config_robo() -> dict:
         "modo_teste_env": valores.get("MODO_TESTE", "false").lower() == "true",
         "conferir_nome": valores.get("CONFERIR_NOME", "true").lower() == "true",
         "aguardando_solicitante": valores.get("INCLUIR_AGUARDANDO_SOLICITANTE", "false").lower() == "true",
+        "cpanel_ok": all(valores.get(k) for k in ("CPANEL_FRANQUIAS_URL", "CPANEL_FRANQUIAS_USUARIO",
+                                                   "CPANEL_FRANQUIAS_TOKEN")),
+        "email_inativacao": "excluir" if valores.get("EMAIL_INATIVACAO", "nao").strip().lower() == "excluir" else "nao",
+        "planilha_inativacoes": valores.get("PLANILHA_INATIVACOES") or "historico/Inativacoes_SULTS.xlsx",
         "mensagem": valores.get("MENSAGEM_ENCERRAMENTO") or MENSAGEM_PADRAO,
         "privado": valores.get("ENCERRAMENTO_PRIVADO", "false").lower() == "true",
     }
@@ -211,7 +215,8 @@ class Evento:
 
 
 def _ambiente(modo_teste: bool, fechar: str | None = None, conferir_nome: bool | None = None,
-              aguardando_solicitante: bool | None = None) -> dict:
+              aguardando_solicitante: bool | None = None, email_inativacao: str | None = None,
+              operador: str = "") -> dict:
     env = os.environ.copy()
     env.update({
         "PYTHONIOENCODING": "utf-8",
@@ -228,17 +233,23 @@ def _ambiente(modo_teste: bool, fechar: str | None = None, conferir_nome: bool |
     if aguardando_solicitante is not None:
         # True = a busca também traz chamados "Aguardando solicitante" (devolvidos para correção)
         env["INCLUIR_AGUARDANDO_SOLICITANTE"] = "true" if aguardando_solicitante else "false"
+    if email_inativacao in ("nao", "excluir"):
+        # excluir = depois da inativação confirmada, apaga a caixa do colaborador no cPanel (irreversível)
+        env["EMAIL_INATIVACAO"] = email_inativacao
+    if operador:
+        env["SENTINELA_OPERADOR"] = operador  # vai para a planilha definitiva de inativações
     return env
 
 
 def _executar(cmd: list[str], modo_teste: bool, fechar: str | None = None, *, descricao: str = "robô",
               operador: str = "", travar: bool = True, tempo_maximo: int = TEMPO_MAXIMO_S,
-              conferir_nome: bool | None = None, aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
+              conferir_nome: bool | None = None, aguardando_solicitante: bool | None = None,
+              email_inativacao: str | None = None) -> Iterator[Evento]:
     if travar:
         _travar(descricao, operador)  # RoboOcupado se já houver uma execução
     try:
         proc = subprocess.Popen(
-            cmd, cwd=config.AGENTE_INATIVACAO_DIR, env=_ambiente(modo_teste, fechar, conferir_nome, aguardando_solicitante),
+            cmd, cwd=config.AGENTE_INATIVACAO_DIR, env=_ambiente(modo_teste, fechar, conferir_nome, aguardando_solicitante, email_inativacao, operador),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -284,7 +295,7 @@ def _executar(cmd: list[str], modo_teste: bool, fechar: str | None = None, *, de
 
 
 def inativar_cpfs(itens: list[dict], modo_teste: bool, fechar: str | None = None, operador: str = "",
-                  conferir_nome: bool | None = None) -> Iterator[Evento]:
+                  conferir_nome: bool | None = None, email_inativacao: str | None = None) -> Iterator[Evento]:
     """itens: [{item, chamado, cpf, nome, cnpj}] já conferidos no painel (passos 15 a 29 do robô).
     Com a garantia do 29.1 e a API ligada, o chamado é encerrado conforme `fechar`."""
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
@@ -293,7 +304,7 @@ def inativar_cpfs(itens: list[dict], modo_teste: bool, fechar: str | None = None
     try:
         yield from _executar([str(config.AGENTE_PYTHON), str(RUNNER), str(config.AGENTE_INATIVACAO_DIR), entrada],
                              modo_teste, fechar, descricao=f"inativar {len(itens)} CPF(s) conferido(s)",
-                             operador=operador, conferir_nome=conferir_nome)
+                             operador=operador, conferir_nome=conferir_nome, email_inativacao=email_inativacao)
     finally:
         Path(entrada).unlink(missing_ok=True)
 
@@ -306,23 +317,26 @@ def varrer_assumidos(operador: str = "") -> Iterator[Evento]:
 
 def processar_assumidos(modo_teste: bool, limite: int = 0, fechar: str | None = None, incluir_fila: bool = False,
                         operador: str = "", conferir_nome: bool | None = None,
-                        aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
+                        aguardando_solicitante: bool | None = None,
+                        email_inativacao: str | None = None) -> Iterator[Evento]:
     """Atende os chamados de inativação: os já assumidos e, se pedido, os da Fila (o robô assume).
     Em cada um capta o CPF, inativa (passos 15 a 29) e, com a garantia do 29.1, encerra. limite=0 = todos."""
     cmd = [str(config.AGENTE_PYTHON), str(RUNNER_ASSUMIDOS), str(config.AGENTE_INATIVACAO_DIR), "processar", str(limite)]
     if incluir_fila:
         cmd.append("fila")
     yield from _executar(cmd, modo_teste, fechar, descricao="atender chamados de inativação", operador=operador,
-                         conferir_nome=conferir_nome, aguardando_solicitante=aguardando_solicitante)
+                         conferir_nome=conferir_nome, aguardando_solicitante=aguardando_solicitante,
+                         email_inativacao=email_inativacao)
 
 
 def processar_proximo_chamado(modo_teste: bool, fechar: str | None = None, operador: str = "",
                               conferir_nome: bool | None = None,
-                              aguardando_solicitante: bool | None = None) -> Iterator[Evento]:
+                              aguardando_solicitante: bool | None = None,
+                              email_inativacao: str | None = None) -> Iterator[Evento]:
     """Roda o robô original completo (passos 0 a 32): um chamado por execução."""
     yield from _executar([str(config.AGENTE_PYTHON), config.AGENTE_INATIVACAO_SCRIPT], modo_teste, fechar,
                          descricao="robô original (1 chamado)", operador=operador, conferir_nome=conferir_nome,
-                         aguardando_solicitante=aguardando_solicitante)
+                         aguardando_solicitante=aguardando_solicitante, email_inativacao=email_inativacao)
 
 
 def _rodar_api(args: list[str], modo_teste: bool = True, tempo: int = 120,
@@ -517,3 +531,9 @@ def ler_encerrados() -> pd.DataFrame:
     df = pd.read_csv(ARQ_ENCERRADOS, sep=";", dtype=str, keep_default_na=False, encoding="utf-8-sig")
     df["_data"] = pd.to_datetime(df.get("data_encerramento", ""), format="%d/%m/%Y %H:%M:%S", errors="coerce")
     return df.sort_values("_data", ascending=False).reset_index(drop=True)
+
+
+def planilha_inativacoes() -> Path:
+    """Planilha definitiva de inativações (gravada pelo robô; fora do Git)."""
+    p = Path(config_robo().get("planilha_inativacoes") or "historico/Inativacoes_SULTS.xlsx")
+    return p if p.is_absolute() else config.AGENTE_INATIVACAO_DIR / p

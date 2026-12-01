@@ -1009,6 +1009,16 @@ def inativar_pessoa(contexto: BrowserContext, dados: dict) -> str:
     return "repetir"
 
 
+def _pos_inativacao(contexto, api, chamado, dados, resultado, id_trat, modo) -> dict:
+    """Depois do 29.1 (não altera os passos 15 a 29): lê a página da pessoa, exclui o e-mail no cPanel se
+    EMAIL_INATIVACAO=excluir e grava a planilha definitiva. Nunca interrompe o processo."""
+    if resultado not in ("ok", "teste"):
+        return {}
+    import inativacao_email as pos
+    pessoa = pos.ler_pessoa_na_tela(contexto, log)
+    return pos.apos_inativar(sys.modules[__name__], api, chamado, dados, pessoa, resultado, id_trat, modo, log)
+
+
 def ciclo(contexto: BrowserContext) -> str:
     """
     Passos 1 a 29 em um navegador já aberto.
@@ -1163,6 +1173,8 @@ def ciclo(contexto: BrowserContext) -> str:
 
         # 15º a 29º
         resultado = inativar_pessoa(contexto, dados)
+        # depois do 29.1: e-mail do colaborador (cPanel) e planilha definitiva de inativações
+        _pos_inativacao(contexto, None, chamado, dados, resultado, "", "navegador")
         finalizar_rastreio(chamado, dados, {
             "ok": "inativado", "teste": "modo_teste", "repetir": "nao_confirmado",
         }.get(resultado, resultado))
@@ -1604,6 +1616,8 @@ def ciclo_api(contexto: BrowserContext, api, alvo: dict) -> str:
 
         # 15º a 29º - Inativação (sem alteração)
         resultado = inativar_pessoa(contexto, dados)
+        # depois do 29.1 (antes de encerrar o chamado): e-mail do colaborador e planilha definitiva
+        _pos_inativacao(contexto, api, chamado, dados, resultado, id_trat, "api")
 
         if resultado == "ok":  # 29.1: garantia de que a pessoa está inativa
             reg = registrar_no_chamado_api(api, chamado, dados, id_trat)

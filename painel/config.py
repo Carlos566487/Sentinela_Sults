@@ -8,7 +8,7 @@ import os
 # Identidade do projeto: mude AQUI e o nome muda no título da aba, no cabeçalho e no rodapé.
 NOME_PROJETO = "Sentinela_Sults"            # nome oficial (documentos, logs, código)
 NOME_COMPONENTE = "Painel de Automação SULTS"  # este componente; o outro é o robô de inativação
-VERSAO = "3.11"                          # versão do produto (robô e painel andam juntos)
+VERSAO = "3.12"                          # versão do produto (robô e painel andam juntos)
 EMPRESA = "Diniz Franchising"
 
 RAIZ = Path(__file__).resolve().parent          # ...\Sentinela_Sults\painel

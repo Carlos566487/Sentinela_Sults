@@ -127,6 +127,14 @@ Criação do e-mail dos colaboradores no passo *Concluir cadastro* (ver `robo/RE
 real só com leitura: 4.306 caixas lidas; login livre → "seria criada"; login existente → bloqueado. A criação de
 verdade depende de `CPANEL_FRANQUIAS_*` no `robo/.env` e dos chamados em Produção.
 
+## 7.1 Implementado (v3.12, 01/12/2026): exclusão na inativação
+
+**Decisão (01/12/2026):** na inativação, **excluir** a caixa do colaborador, **sem guardar as mensagens** (substitui a
+decisão de 28/11 de apenas suspender). `Email/delete_pop` por POST, sem `flags`. O e-mail é lido na página da pessoa na
+SULTS depois da garantia do 29.1 (a API da SULTS não serve: `/api/v2/empresa/user/list` responde 404 e `/v1/pessoas`
+exige token v1). Validado no cPanel real com uma caixa descartável (criada, protegida pelo Teste e pelo CPF diferente,
+excluída e conferida).
+
 ## 8. O que falta (diretores e inativação)
 
 1. Do administrador da hospedagem:

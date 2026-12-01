@@ -182,10 +182,13 @@ def inativar(ag, contexto, page, numero, dados, log, api=None, modo="navegador",
     ag._TRATAMENTOS.clear()
     extras_ini = {"modo": modo, "origem_cpf": origem_cpf} if hasattr(ag, "modo_ativo") else {}
     id_trat = ag.armazenar_rastreio(numero, dados, **extras_ini)
-    estado, detalhe = "erro", ""
+    import inativacao_email as pos  # pasta do robô
+    estado, detalhe, pessoa = "erro", "", None
     for tentativa in range(1, ag.MAX_TENTATIVAS + 1):
         try:
             estado, detalhe = ag.inativar_pessoa(contexto, dados), ""
+            if estado in ("ok", "teste"):  # lê a página da pessoa antes de as guias serem fechadas
+                pessoa = pos.ler_pessoa_na_tela(contexto, log)
         except ag.ParadaControlada as motivo:
             estado, detalhe = "parada", str(motivo)
             log.error("PARADA - %s", motivo)
@@ -203,6 +206,8 @@ def inativar(ag, contexto, page, numero, dados, log, api=None, modo="navegador",
             break
         log.warning("29.2 - nova tentativa %d de %d", tentativa + 1, ag.MAX_TENTATIVAS)
     resultado = {"ok": "inativado", "teste": "modo_teste", "repetir": "nao_confirmado"}.get(estado, estado)
+    # depois do 29.1 (antes de encerrar): e-mail do colaborador no cPanel e planilha definitiva
+    email = pos.apos_inativar(ag, api, numero, dados, pessoa, estado, id_trat, modo, log)
     reg = dict(enc.SEM_ENCERRAMENTO)
     if estado == "ok":  # 8 - garantia do 29.1: encerra o chamado com a mensagem de encerramento
         reg = enc.encerrar(ag, api, numero, dados, id_trat, log)
@@ -217,6 +222,8 @@ def inativar(ag, contexto, page, numero, dados, log, api=None, modo="navegador",
         "repetir": f"Inativação não confirmada após {ag.MAX_TENTATIVAS} tentativas",
     }
     texto = detalhe or mensagens.get(estado, estado)
+    if email.get("texto"):
+        texto += f" · {email['texto']}"
     if reg["chamado_fechado"] != "nao":
         texto += f" · chamado encerrado ({reg['chamado_fechado']})"
     return estado, texto, reg["chamado_fechado"]

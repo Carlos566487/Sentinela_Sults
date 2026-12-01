@@ -21,7 +21,8 @@ st.session_state.setdefault("inat_ver", 0)
 robo_ok, robo_info = robo.disponivel()
 cfg = robo.config_robo() if robo_ok else {"api_ok": False, "motivo": robo_info, "login_ok": False, "fechar": "nao",
                                           "mensagem": robo.MENSAGEM_PADRAO, "privado": False, "conferir_nome": True,
-                                          "aguardando_solicitante": False}
+                                          "aguardando_solicitante": False,
+                                          "cpanel_ok": False, "email_inativacao": "nao"}
 ocupado = robo.execucao_em_andamento() if robo_ok else None
 tem_operador = bool((st.session_state.get("operador") or "").strip())
 
@@ -98,6 +99,20 @@ with st.container(border=True):
                  "INCLUIR_AGUARDANDO_SOLICITANTE no .env do robô.")
         if not cfg["api_ok"]:
             aguardando_solicitante = False
+        excluir_email = st.toggle(
+            "Excluir o e-mail do colaborador no cPanel", value=cfg.get("email_inativacao") == "excluir",
+            key="inat_excluir_email", disabled=not (robo_ok and cfg.get("cpanel_ok")),
+            help="Ligado: depois da inativação confirmada (botão verde 'Ativar Pessoa'), o robô lê o e-mail na "
+                 "página da pessoa na SULTS e exclui a caixa @franquias no cPanel, COM as mensagens. Só exclui se o "
+                 "CPF da página for o do chamado e houver uma única caixa do domínio. No Teste só informa o que "
+                 "seria excluído. O padrão vem de EMAIL_INATIVACAO no .env do robô.")
+        if not cfg.get("cpanel_ok"):
+            excluir_email = False
+            st.caption(":material/link_off: Exclusão do e-mail indisponível: cPanel não configurado no .env do robô.")
+        elif excluir_email and modo == "real":
+            st.caption(":red[:material/delete_forever: A caixa de e-mail e **todas as mensagens** serão apagadas. "
+                       "Não há como desfazer.]")
+email_inativacao = "excluir" if excluir_email else "nao"
 modo_teste = modo != "real"
 
 if not tem_operador:
@@ -356,7 +371,8 @@ with aba_atender:
                     lambda: robo.processar_assumidos(modo_teste=modo_teste, limite=1 if quantidade == "proximo" else 0,
                                                      fechar=fechar, incluir_fila=incluir_fila, operador=ui.operador(),
                                                      conferir_nome=conferir_nome,
-                                                     aguardando_solicitante=aguardando_solicitante),
+                                                     aguardando_solicitante=aguardando_solicitante,
+                                                     email_inativacao=email_inativacao),
                     "Robô atendendo os pedidos" if not modo_teste else "Robô em teste")
                 if saida is not None:
                     log, res_proc, fim = saida
@@ -562,7 +578,7 @@ with aba_fila:
 
             saida = executar_com_andamento(
                 lambda: robo.inativar_cpfs(itens, executor == "teste", fechar_manual, operador=ui.operador(),
-                                           conferir_nome=conferir_nome),
+                                           conferir_nome=conferir_nome, email_inativacao=email_inativacao),
                 "Robô inativando os CPFs conferidos", ao_resultado)
             if saida is None:
                 return None
@@ -659,6 +675,39 @@ def proximo_passo(resultado: str, detalhe: str) -> str:
 
 
 with aba_hist:
+    # ---------------- planilha definitiva de inativações (gravada pelo robô a cada pessoa inativada em Produção)
+    arq_inat = robo.planilha_inativacoes() if robo_ok else None
+    with st.container(border=True):
+        st.markdown("#### :material/table_view: Planilha de inativações")
+        if arq_inat is None or not arq_inat.exists():
+            st.caption("Ainda sem registros. A planilha é criada na primeira inativação em Produção, com o chamado, a "
+                       "data da inativação e da exclusão do e-mail, os dados do colaborador e do solicitante.")
+        else:
+            try:
+                planilha_inat = pd.read_excel(arq_inat, dtype=str).fillna("")
+            except Exception as erro:  # noqa: BLE001  (ex.: aberta no Excel)
+                planilha_inat = None
+                st.warning(f"Não consegui ler a planilha ({type(erro).__name__}). Feche-a no Excel e atualize.")
+            if planilha_inat is not None:
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Inativações registradas", len(planilha_inat), border=True)
+                c2.metric("E-mails excluídos", int((planilha_inat.get("Situação do e-mail", pd.Series(dtype=str))
+                                                    == "Excluído").sum()), border=True)
+                c3.metric("Última", (planilha_inat["Registrado em"].iloc[-1] if len(planilha_inat) else "-"),
+                          border=True)
+                ver = planilha_inat.tail(20).iloc[::-1].copy()
+                if "CPF" in ver:
+                    ver["CPF"] = ver["CPF"].map(v.mascarar_cpf)
+                st.dataframe(ver[[c for c in ["Registrado em", "Chamado", "Colaborador", "CPF", "Situação do e-mail",
+                                              "E-mail excluído", "Solicitante", "Unidade do solicitante"]
+                                  if c in ver]], hide_index=True)
+                st.download_button("Baixar a planilha completa", arq_inat.read_bytes(), file_name=arq_inat.name,
+                                   icon=":material/download:",
+                                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if arq_inat is not None and arq_inat.with_suffix(".pendentes.csv").exists():
+            st.caption(":orange[:material/pending: Há linhas aguardando gravação (a planilha estava aberta no "
+                       "Excel). Elas entram na próxima inativação.]")
+
     rastreio = robo.ler_rastreio()
     if rastreio.empty:
         st.caption(f"Nenhum atendimento registrado ainda em `{robo.ARQ_RASTREIO}`.")
@@ -735,7 +784,8 @@ with aba_hist:
                     lambda: robo.processar_proximo_chamado(modo_teste, (cfg["fechar"] if cfg["fechar"] != "nao"
                                                                         else "resolver") if not modo_teste else "nao",
                                                            operador=ui.operador(), conferir_nome=conferir_nome,
-                                                           aguardando_solicitante=aguardando_solicitante),
+                                                           aguardando_solicitante=aguardando_solicitante,
+                                                           email_inativacao=email_inativacao),
                     "Robô original")
                 if saida is not None:
                     log, _, fim = saida

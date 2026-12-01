@@ -6,12 +6,12 @@
 
 **Automação do ciclo de usuários do SULTS (cadastro e inativação): robô RPA + painel web de operação**
 
-![Versão](https://img.shields.io/badge/versão-3.11-B7002B)
+![Versão](https://img.shields.io/badge/versão-3.12-B7002B)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-Microsoft%20Edge-2EAD33?logo=playwright&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-painel-FF4B4B?logo=streamlit&logoColor=white)
 ![API](https://img.shields.io/badge/SULTS-API%20v2-1C1C21)
-![Testes](https://img.shields.io/badge/testes-180%20passando-2EAD33)
+![Testes](https://img.shields.io/badge/testes-197%20passando-2EAD33)
 ![LGPD](https://img.shields.io/badge/LGPD-dados%20fora%20do%20Git-1C1C21)
 
 Diniz Franchising · Tecnologia da Informação
@@ -49,8 +49,9 @@ O **Sentinela_Sults** automatiza o ciclo de usuários do SULTS da Óticas Diniz,
 
 - **Inativação:** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"**. Encontra o
   chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS, **confere o resultado** e só então registra
-  a resposta e encerra o chamado. Opcionalmente inativa **só pelo CPF** e trata também os chamados
-  **"Aguardando solicitante"** (com o CPF corrigido lido da resposta do solicitante).
+  a resposta e encerra o chamado. Opcionalmente inativa **só pelo CPF**, trata também os chamados
+  **"Aguardando solicitante"** (com o CPF corrigido lido da resposta do solicitante) e **exclui o e-mail
+  corporativo** do colaborador no cPanel. Cada inativação fica registrada na **planilha definitiva de inativações**.
 - **Cadastro:** recebe os pedidos de novos colaboradores (Forms e planilhas enviadas pelos diretores em chamado),
   confere os dados, **cadastra a pessoa e o login na SULTS** (pela API ou pela tela, como a equipe faria à mão),
   cria o **e-mail corporativo no cPanel**, abre e conclui os chamados **"Solicitação de Criação de Usuário"** e
@@ -79,6 +80,8 @@ ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 | Chamados com dados errados ficam parados | Devolução ao solicitante com mensagem pronta, com um clique |
 | Visão dispersa da fila | Página **Chamados na SULTS** com os chamados por assunto e situação |
 | Cadastro manual tela a tela, com risco de esquecer o login, o e-mail ou o chamado | O robô cria pessoa, vínculo com a loja, cargo, visão e login; o painel cria o e-mail e conclui os chamados |
+| Caixa de e-mail do ex-colaborador esquecida no servidor | Exclusão da caixa no cPanel logo depois da inativação confirmada, conferida pelo CPF |
+| Sem um registro único das inativações | **Planilha definitiva**: chamado, datas, colaborador e solicitante de cada inativação |
 | Mesma pessoa pedida duas vezes gera dois logins e duas caixas de e-mail | CPF já recebido em outro pedido **bloqueia** o recebimento da planilha |
 | Pedido marcado como concluído sem a pessoa existir na SULTS | **Concluir** só libera quem o robô já criou na SULTS |
 
@@ -141,6 +144,8 @@ Microsoft Edge, e a API confere cada uma delas.
 | Ler o CPF do colaborador | API (timeline: formulário e respostas do solicitante); tela como alternativa | Dígitos verificadores |
 | Inativar a pessoa | Tela | Botão verde **"Ativar Pessoa"** na tela |
 | Responder e encerrar o chamado | API | Só com a garantia da inativação |
+| Excluir o e-mail do colaborador (opcional) | API do cPanel (e-mail lido na página da pessoa) | CPF da página = CPF do chamado; caixa some depois |
+| Registrar na planilha de inativações | Arquivo local (`robo/historico/`) | Uma linha por pessoa inativada em Produção |
 | Cadastrar pessoa e login | Tela (Nova Pessoa) ou API (módulo Empresas) | Id da pessoa no endereço salvo |
 | Criar o e-mail corporativo | API do cPanel | Sem duplicar caixa nem usar login de outra pessoa |
 | Abrir e concluir chamados de criação | API | Sem duplicar (busca por título antes de abrir) |
@@ -171,7 +176,8 @@ flowchart TD
     K -- Produção --> L["Inativar Pessoa → Sim"]
     L --> M{"Botão verde<br/>'Ativar Pessoa'?"}
     M -- "não: nova tentativa (até 3x)" --> I
-    M -- sim --> N["Responder e encerrar o chamado<br/>(API)"]
+    M -- sim --> EM["Excluir o e-mail no cPanel (opcional)<br/>+ linha na planilha de inativações"]
+    EM --> N["Responder e encerrar o chamado<br/>(API)"]
     N --> O([Fim: inativado e encerrado])
 
     classDef ok fill:#E7F5EC,stroke:#2EAD33,color:#1C1C21
@@ -215,6 +221,7 @@ sequenceDiagram
 | Chave no painel | Padrão (`robo/.env`) | Efeito |
 |---|---|---|
 | **Conferir o nome do colaborador** | `CONFERIR_NOME=true` | Ligada: o robô compara o nome do chamado com o nome que a SULTS mostra para o CPF e para se forem diferentes. **Desligada: inativa só pelo CPF** (o histórico anota "só pelo CPF (nome não conferido)") |
+| **Excluir o e-mail do colaborador no cPanel** (v3.12) | `EMAIL_INATIVACAO=nao` | Ligada: depois da inativação confirmada, exclui a caixa `@franquias` do colaborador **com as mensagens**. Irreversível (ver abaixo) |
 | **Incluir chamados "Aguardando solicitante"** | `INCLUIR_AGUARDANDO_SOLICITANTE=false` | Ligada (só com a API): a lista e o robô também tratam os chamados devolvidos ao solicitante. A tabela mostra a coluna **Status** |
 
 A escolha vale só para aquela execução: o painel a passa ao robô como variável de ambiente e o `.env` não é
@@ -232,6 +239,38 @@ conferência. Na pré-checagem do painel:
 
 > ⚠️ Com "Conferir o nome" desligado, um chamado devolvido por **nome divergente** seria inativado pelo CPF.
 > Confira antes de rodar em Produção.
+
+### Exclusão do e-mail e planilha de inativações (v3.12)
+
+**Exclusão do e-mail.** A API da SULTS não devolve o e-mail pelo CPF, então o robô o lê na **página da pessoa** que o
+passo 29.1 deixa aberta (a mesma em que confere o botão verde "Ativar Pessoa"). Nada nos passos 15 a 29 mudou.
+
+| Trava | Efeito |
+|---|---|
+| Só depois da garantia do 29.1 | Sem pessoa inativada, nada acontece com o e-mail |
+| CPF da página = CPF do chamado | Senão: "CPF da tela diferente do chamado: não excluído" |
+| E-mail do cadastro daquela pessoa, nunca deduzido do nome | Evita apagar a caixa de um homônimo |
+| Só o domínio do cPanel (`@franquias…`); uma única caixa | Mais de uma: "não excluído", para conferência |
+| A caixa existe antes e deixa de existir depois | Senão: "Erro ao excluir", com o motivo |
+| Modo **Teste** | Só informa "seria excluído"; nada é apagado |
+
+`Email/delete_pop` é chamado **sem** `flags=passwd`: a caixa e **todas as mensagens** são apagadas. Não há como desfazer.
+Uma falha no e-mail nunca desfaz nem interrompe a inativação: vira a situação do e-mail no resultado e na planilha.
+
+**Planilha definitiva** (`robo/historico/Inativacoes_SULTS.xlsx`, fora do Git). Uma linha por pessoa inativada em
+**Produção**, em todos os caminhos (Atender chamados, CPFs conferidos e robô original), com a exclusão ligada ou não:
+
+| Grupo | Colunas |
+|---|---|
+| Chamado | Chamado, Chamado aberto em, Assunto do chamado |
+| Datas | Registrado em, Data da inativação, Data da exclusão do e-mail |
+| E-mail | Situação do e-mail, E-mail excluído, E-mails na SULTS |
+| Colaborador | Colaborador, CPF, Login SULTS, CNPJ da loja |
+| Solicitante | Solicitante, Id do solicitante, Unidade do solicitante (lidos pela API) |
+| Execução | Modo, Operador, Id de rastreio, Observação |
+
+Se a planilha estiver aberta no Excel, a linha vai para `Inativacoes_SULTS.pendentes.csv` e entra na próxima gravação.
+No painel, a aba *Histórico e pendências* mostra as últimas linhas (CPF mascarado) e o botão para baixar a planilha.
 
 ### Situação do chamado ao longo do processo
 
@@ -415,6 +454,8 @@ SULTS_CATEGORIA_INATIVACAO_ID=   # id do assunto          -> ferramentas/descobr
 MODO_TESTE=false                 # o painel define por execução (Teste/Produção)
 CONFERIR_NOME=true               # padrão da chave "Conferir o nome" (false = inativa só pelo CPF)
 INCLUIR_AGUARDANDO_SOLICITANTE=false   # padrão da chave "Incluir Aguardando solicitante"
+EMAIL_INATIVACAO=nao             # padrão da chave "Excluir o e-mail" (excluir = apaga caixa e mensagens)
+PLANILHA_INATIVACOES=historico/Inativacoes_SULTS.xlsx
 MAX_TENTATIVAS=3
 MAX_VOLTAS=20
 FECHAR_CHAMADO=resolver          # nao | resolver | concluir
@@ -588,15 +629,16 @@ C:\Agentes\Sentinela_Sults/
 │   ├── abertura_chamados.py       # chamados de criação: abrir, encerrar, concluir o do diretor, e-mails
 │   ├── cadastro_tela.py           # cadastro de pessoa e login pela tela (Edge)
 │   ├── cadastro_colaboradores.py  # cadastro de pessoa pela API v2 (módulo Empresas)
-│   ├── cpanel_api.py              # e-mail corporativo no cPanel
+│   ├── cpanel_api.py              # e-mail corporativo no cPanel (criar e excluir caixa)
+│   ├── inativacao_email.py        # depois da inativação: exclusão do e-mail e planilha definitiva
 │   ├── sults_api.py               # cliente da API v2 do SULTS
 │   ├── .env / .env.example        # configuração e segredos         (.env fora do Git)
-│   ├── historico/                 # rastreabilidade, encerrados, abertos (fora do Git)
+│   ├── historico/                 # rastreabilidade, planilha de inativações... (fora do Git)
 │   ├── logs/  prints/             # log diário e capturas de tela  (fora do Git)
 │   ├── ferramentas/               # descobrir_ids.py, gravar_tela_cadastro.bat (gravador do Playwright)
 │   ├── mapeamento/                # gravações da tela              (fora do Git)
 │   ├── docs/                      # referência da API e especificação
-│   ├── tests/                     # testes automatizados (146)
+│   ├── tests/                     # testes automatizados (163)
 │   └── README.md                  # manual técnico detalhado do robô
 └── painel/                        # Painel de Automação SULTS
     ├── streamlit_app.py           # entrada do painel e navegação
@@ -637,6 +679,7 @@ cd ..\painel
 | `robo/tests/test_sults_api.py` | 30 | Cliente da API, leitura do CPF (formulário e **resposta do solicitante**), status "Aguardando solicitante", escolha do modo, encerramento e rastreabilidade |
 | `robo/tests/test_revisao.py` | 13 | CPF inválido, fila que não trava, pedido de correção, shadow DOM, "Assumir" na Fila e confirmação "Sim" |
 | `robo/tests/test_abertura_chamados.py` | 26 | Criação de chamado (corpo, sem repetição insegura, 429), mensagem no modelo do formulário, sem duplicar |
+| `robo/tests/test_inativacao_email.py` | 17 | Exclusão do e-mail (travas, Teste, falha incerta, `delete_pop` por POST sem `flags`), planilha definitiva (cabeçalho, acréscimo, Excel aberto) e solicitante |
 | `robo/tests/test_cadastro_tela.py` | 13 | Cadastro pela tela: CPF existente, dado inválido segue para o próximo, cargo, celular, e-mail, CNPJ |
 | `robo/tests/test_cadastro_colaboradores.py` | 21 | Cadastro pela API (módulo Empresas) |
 | `robo/tests/test_cpanel.py` | 23 | E-mail corporativo no cPanel, sem duplicar |
@@ -662,6 +705,9 @@ cd ..\painel
   reais.
 - **Ação mínima:** na inativação, o robô só consulta a tela de cadastro e só altera a situação da pessoa
   (ativa/inativa). No cadastro, nunca altera uma pessoa que já existe na SULTS.
+- **Planilha de inativações** (`robo/historico/`, fora do Git) guarda o CPF completo para auditoria; o painel mostra
+  o CPF mascarado.
+- **Exclusão de e-mail** só com a chave ligada, só do domínio do cPanel e só depois de conferir o CPF da página.
 - **Senha provisória** só na planilha de cadastros (fora do Git); nunca em log, print, histórico ou mensagem de erro.
 - **Prints e gravações** do mapeamento da tela (`docs/telas/`, `robo/mapeamento/`) ficam fora do Git.
 
@@ -681,6 +727,9 @@ cd ..\painel
 | Cadastro: "CPF já cadastrado na SULTS" | A pessoa já existe | Confira o cadastro existente; nada foi alterado |
 | Planilha do diretor bloqueada por "CPF já recebido" | A pessoa já está em outro pedido | Tire a linha da planilha ou remova o pedido anterior |
 | Concluir desativado | A pessoa ainda não foi criada na SULTS | Use primeiro **Cadastrar na SULTS** |
+| E-mail "Caixa não existe no cPanel" | A pessoa não tinha caixa `@franquias` (ou já foi apagada) | Nada a fazer |
+| E-mail "CPF da tela diferente do chamado" ou "Mais de um e-mail do domínio" | Trava de segurança | Confira o cadastro e exclua à mão se for o caso |
+| Linhas "aguardando gravação" na planilha de inativações | A planilha estava aberta no Excel | Feche o Excel; entram na próxima inativação |
 | Chamado "Aguardando solicitante" não aparece | Chave desligada ou API desligada | Ligue **Incluir chamados "Aguardando solicitante"** |
 
 Mais casos no [manual do robô](robo/README.md#13-solução-de-problemas).
@@ -710,11 +759,14 @@ timeline
         : Travas do cadastro
     3.10-3.11 : Inativação só pelo CPF
               : Chamados Aguardando solicitante
+    3.12 : Exclusão do e-mail na inativação
+         : Planilha definitiva de inativações
 ```
 
 | Versão | Destaques |
 |---|---|
-| **3.11** | **Inativação: chamados "Aguardando solicitante"**. Chave no painel (`INCLUIR_AGUARDANDO_SOLICITANTE`) que inclui esses chamados na lista e no robô (só com a API), coluna **Status** na lista e leitura do **CPF corrigido na resposta do solicitante** (o mais recente vale sobre o do formulário; dois CPFs na mesma resposta = parada) |
+| **3.12** | **Exclusão do e-mail do colaborador na inativação** (chave no painel, `EMAIL_INATIVACAO`): depois da garantia do 29.1, o e-mail é lido na página da pessoa e a caixa `@franquias` é excluída no cPanel com as mensagens, com travas de CPF, domínio e conferência. **Planilha definitiva de inativações** com chamado, datas, colaborador e solicitante, gravada a cada pessoa inativada em Produção e disponível no painel |
+| 3.11 | **Inativação: chamados "Aguardando solicitante"**. Chave no painel (`INCLUIR_AGUARDANDO_SOLICITANTE`) que inclui esses chamados na lista e no robô (só com a API), coluna **Status** na lista e leitura do **CPF corrigido na resposta do solicitante** (o mais recente vale sobre o do formulário; dois CPFs na mesma resposta = parada) |
 | 3.10 | **Inativação só pelo CPF, opcional**: chave *Conferir o nome do colaborador* no painel (`CONFERIR_NOME` por execução); histórico anota quando o nome não foi conferido |
 | 3.9.1 | **Correção da busca da Empresa pelo CNPJ** no cadastro pela tela: o robô clicava no X de fechar a janela de pesquisa; agora usa a caixa Pesquisar, a lupa ao lado, espera o resultado e confirma na opção da loja |
 | 3.9 | **Cadastro pela tela mapeado** (Nova Pessoa › CPF › dados › Empresa › Qualificação › Cargo › Visão › Login › Senha › Salvar). Travas: **Concluir só depois do Cadastrar**, **CPF repetido bloqueia a planilha**, seleção por pessoa no lote, CPF existente na SULTS sem alteração |

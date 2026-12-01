@@ -120,6 +120,16 @@ class CpanelAPI:
         return login.lower() in self.listar_logins()
 
     # ------------------------------------------------------------------ escrita
+    def excluir_caixa(self, login: str) -> str:
+        """Exclui login@dominio (POST /Email/delete_pop) SEM preservar as mensagens (sem flags=passwd).
+        IRREVERSÍVEL. Quem chama confere antes que a caixa existe e é da pessoa certa, e depois que sumiu.
+        Sem repetição em falha incerta (CpanelResultadoIncerto): confira com caixa_existe()."""
+        login = (login or "").strip().lower()
+        if not login_valido(login):
+            raise ValueError(f"login de e-mail inválido: '{login}'")
+        self._chamar("Email/delete_pop", {"email": login, "domain": self.dominio}, escrever=True)
+        return f"{login}@{self.dominio}"
+
     def criar_caixa(self, login: str, senha: str, quota=QUOTA_ILIMITADA) -> str:
         """Cria login@dominio (POST /Email/add_pop). Devolve o e-mail. Sem repetição em falha incerta."""
         login = (login or "").strip().lower()

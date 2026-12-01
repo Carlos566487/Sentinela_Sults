@@ -38,6 +38,7 @@ def main() -> int:
         return 2
 
     import encerramento_api as enc  # noqa: E402  (mesma pasta deste arquivo)
+    import inativacao_email as pos  # noqa: E402  (pasta do robô)
 
     base_execucao = ag.ID_EXECUCAO
     log.info("PAINEL - %d CPF(s) recebidos para inativação%s", len(itens), " (MODO_TESTE)" if ag.MODO_TESTE else "")
@@ -69,11 +70,13 @@ def main() -> int:
                 log.info("PAINEL - [%d/%d] chamado #%s | CPF %s", n, len(itens), chamado, ag.mascarar_cpf(cpf))
                 id_trat = ag.armazenar_rastreio(chamado, dados)
 
-                estado, detalhe = "erro", ""
+                estado, detalhe, pessoa = "erro", "", None
                 for tentativa in range(1, ag.MAX_TENTATIVAS + 1):
                     try:
                         estado = ag.inativar_pessoa(contexto, dados)
                         detalhe = ""
+                        if estado in ("ok", "teste"):  # lê a página da pessoa antes de fechar as guias
+                            pessoa = pos.ler_pessoa_na_tela(contexto, log)
                     except ag.ParadaControlada as motivo:
                         estado, detalhe = "parada", str(motivo)
                         log.error("PARADA - %s", motivo)
@@ -91,6 +94,8 @@ def main() -> int:
                     log.warning("29.2 - nova tentativa %d de %d", tentativa + 1, ag.MAX_TENTATIVAS)
 
                 resultado = {"ok": "inativado", "teste": "modo_teste", "repetir": "nao_confirmado"}.get(estado, estado)
+                # depois do 29.1 (antes de encerrar): e-mail do colaborador no cPanel e planilha definitiva
+                email = pos.apos_inativar(ag, api, chamado, dados, pessoa, estado, id_trat, "painel", log)
                 reg = dict(enc.SEM_ENCERRAMENTO)
                 if estado == "ok":  # garantia do 29.1 -> encerra o chamado (se a API estiver ligada)
                     reg = enc.encerrar(ag, api, chamado, dados, id_trat, log)
@@ -105,6 +110,8 @@ def main() -> int:
                     "repetir": f"Inativação não confirmada após {ag.MAX_TENTATIVAS} tentativas",
                 }
                 mensagem = detalhe or mensagens.get(estado, estado)
+                if email.get("texto"):
+                    mensagem += f" · {email['texto']}"
                 if reg["chamado_fechado"] != "nao":
                     mensagem += f" · chamado #{chamado} encerrado ({reg['chamado_fechado']})"
                 emitir(item=it["item"], estado=estado, mensagem=mensagem, chamado_fechado=reg["chamado_fechado"],
