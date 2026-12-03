@@ -16,12 +16,28 @@ CPF = "52998224725"
 
 
 class CpanelFalso:
-    def __init__(self, caixas=(), some_ao_excluir=True, falha=None):
+    def __init__(self, caixas=(), some_ao_excluir=True, falha=None, suspende=True):
         self.dominio = DOM
         self.caixas = set(caixas)
         self.excluidas = []
+        self.suspensas = set()
+        self.chamadas_suspender = []
         self.some = some_ao_excluir
         self.falha = falha
+        self.suspende = suspende
+
+    def suspensao(self, login):
+        if login not in self.caixas:
+            return None
+        s = login in self.suspensas
+        return {"login": s, "recebimento": s}
+
+    def suspender_caixa(self, login):
+        self.chamadas_suspender.append(login)
+        if self.falha:
+            raise self.falha
+        if self.suspende:
+            self.suspensas.add(login)
 
     def caixa_existe(self, login):
         return login in self.caixas
@@ -105,7 +121,58 @@ class TestExclusao(unittest.TestCase):
         self.assertEqual(self.excluir(cp, pessoa("fulano.tal@" + DOM))["situacao"], "excluido")
 
 
+class TestSuspensao(unittest.TestCase):
+    def suspender(self, cp, p, cpf=CPF, teste=False):
+        return pos.tratar_email(cp, p, cpf, teste, "suspender", LOG)
+
+    def test_suspende_e_confere_sem_excluir(self):
+        cp = CpanelFalso({"fulano.tal"})
+        r = self.suspender(cp, pessoa("fulano.tal@" + DOM))
+        self.assertEqual((r["situacao"], r["email"]), ("suspenso", "fulano.tal@" + DOM))
+        self.assertEqual((cp.chamadas_suspender, cp.excluidas), (["fulano.tal"], []))
+        self.assertIn("fulano.tal", cp.caixas)
+
+    def test_ja_suspensa_nao_repete(self):
+        cp = CpanelFalso({"fulano.tal"})
+        cp.suspensas.add("fulano.tal")
+        r = self.suspender(cp, pessoa("fulano.tal@" + DOM))
+        self.assertEqual((r["situacao"], r["detalhe"]), ("suspenso", "já estava suspensa"))
+        self.assertEqual(cp.chamadas_suspender, [])
+
+    def test_teste_so_informa(self):
+        cp = CpanelFalso({"fulano.tal"})
+        r = self.suspender(cp, pessoa("fulano.tal@" + DOM), teste=True)
+        self.assertEqual((r["situacao"], r["detalhe"]), ("teste", "seria inativada (suspensa)"))
+        self.assertEqual(cp.chamadas_suspender, [])
+
+    def test_nao_ficou_suspensa_e_erro(self):
+        cp = CpanelFalso({"fulano.tal"}, suspende=False)
+        self.assertEqual(self.suspender(cp, pessoa("fulano.tal@" + DOM))["situacao"], "erro")
+
+    def test_falha_incerta_mas_suspensa_vale(self):
+        cp = CpanelFalso({"fulano.tal"}, falha=cpanel_api.CpanelResultadoIncerto("rede"))
+        cp.suspensao = mock.Mock(side_effect=[{"login": False, "recebimento": False},
+                                              {"login": True, "recebimento": True}])
+        self.assertEqual(self.suspender(cp, pessoa("fulano.tal@" + DOM))["situacao"], "suspenso")
+
+    def test_travas_valem_para_suspender(self):
+        cp = CpanelFalso({"fulano.tal"})
+        self.assertEqual(self.suspender(cp, pessoa("fulano.tal@" + DOM), cpf="11144477735")["situacao"],
+                         "cpf_diferente")
+        self.assertEqual(cp.chamadas_suspender, [])
+
+
 class TestCpanelExcluir(unittest.TestCase):
+    def test_suspender_chama_login_recebimento_e_envio(self):
+        sessao = mock.MagicMock()
+        sessao.headers = {}
+        sessao.request.return_value = SimpleNamespace(status_code=200, json=lambda: {"status": 1, "data": 1})
+        cp = cpanel_api.CpanelAPI("https://cpanel.exemplo:2083", "conta", "TOKEN", DOM, sessao=sessao)
+        self.assertEqual(cp.suspender_caixa("Fulano.Tal"), "fulano.tal@" + DOM)
+        chamadas = [(c.args[0], c.args[1].rsplit("/", 1)[-1], c.kwargs["data"]) for c in sessao.request.call_args_list]
+        self.assertEqual(chamadas, [("POST", f, {"email": "fulano.tal@" + DOM})
+                                    for f in ("suspend_login", "suspend_incoming", "suspend_outgoing")])
+
     def test_delete_pop_por_post_sem_guardar_mensagens(self):
         sessao = mock.MagicMock()
         sessao.headers = {}
@@ -141,6 +208,23 @@ class TestPlanilha(unittest.TestCase):
         l = self.linhas()
         self.assertEqual(list(l[0]), pos.COLUNAS)
         self.assertEqual([x[1] for x in l[1:]], ["3100", "3101"])
+
+    def test_migra_planilha_da_v312(self):
+        from openpyxl import Workbook
+        antigas = [c for c in pos.COLUNAS if c != "Ação no e-mail"]
+        antigas = [{v: k for k, v in pos.COLUNAS_ANTIGAS.items()}.get(c, c) for c in antigas]
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Inativações"
+        ws.append(antigas)
+        ws.append(["01/12/2026", "3100", "01/12/2026", "01/12/2026", "Excluído", "a@" + DOM] + [""] * (len(antigas) - 6))
+        wb.save(self.arq)
+        pos.gravar_planilha({"Chamado": "3101", "Ação no e-mail": "Inativar (suspender)"}, LOG, self.arq)
+        l = self.linhas()
+        self.assertEqual(list(l[0]), pos.COLUNAS)
+        d = [dict(zip(l[0], x)) for x in l[1:]]
+        self.assertEqual((d[0]["Chamado"], d[0]["Ação no e-mail"], d[0]["E-mail tratado"]), ("3100", "Excluir", "a@" + DOM))
+        self.assertEqual((d[1]["Chamado"], d[1]["Ação no e-mail"]), ("3101", "Inativar (suspender)"))
 
     def test_arquivo_travado_guarda_pendente_e_junta_depois(self):
         pos.gravar_planilha({"Chamado": "1"}, LOG, self.arq)
@@ -179,11 +263,23 @@ class TestAposInativar(unittest.TestCase):
         from openpyxl import load_workbook
         cab, linha = list(load_workbook(self.arq)["Inativações"].iter_rows(values_only=True))
         d = dict(zip(cab, linha))
-        self.assertEqual((d["Chamado"], d["Situação do e-mail"], d["E-mail excluído"]),
-                         ("3100", "Excluído", "fulano.tal@" + DOM))
+        self.assertEqual((d["Chamado"], d["Ação no e-mail"], d["Situação do e-mail"], d["E-mail tratado"]),
+                         ("3100", "Excluir", "Excluído", "fulano.tal@" + DOM))
         self.assertEqual((d["Solicitante"], d["Id do solicitante"], d["Unidade do solicitante"], d["Operador"]),
                          ("Loja Exemplo", "77", "OTICA EXEMPLO", "operador.teste"))
-        self.assertTrue(d["Data da exclusão do e-mail"])
+        self.assertTrue(d["Data da ação no e-mail"])
+
+    def test_producao_suspende_e_grava_planilha(self):
+        self.env["EMAIL_INATIVACAO"] = "suspender"
+        r = self.rodar("ok")
+        self.assertEqual(r["situacao"], "suspenso")
+        self.assertIn("inativado (suspenso)", r["texto"])
+        from openpyxl import load_workbook
+        cab, linha = list(load_workbook(self.arq)["Inativações"].iter_rows(values_only=True))
+        d = dict(zip(cab, linha))
+        self.assertEqual((d["Ação no e-mail"], d["Situação do e-mail"], d["E-mail tratado"]),
+                         ("Inativar (suspender)", "Inativado (suspenso)", "fulano.tal@" + DOM))
+        self.assertEqual(self.cp.excluidas, [])
 
     def test_teste_nao_grava_planilha_nem_exclui(self):
         self.assertEqual(self.rodar("teste", modo_teste=True)["situacao"], "teste")

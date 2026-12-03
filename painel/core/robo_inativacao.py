@@ -101,7 +101,8 @@ def config_robo() -> dict:
         "aguardando_solicitante": valores.get("INCLUIR_AGUARDANDO_SOLICITANTE", "false").lower() == "true",
         "cpanel_ok": all(valores.get(k) for k in ("CPANEL_FRANQUIAS_URL", "CPANEL_FRANQUIAS_USUARIO",
                                                    "CPANEL_FRANQUIAS_TOKEN")),
-        "email_inativacao": "excluir" if valores.get("EMAIL_INATIVACAO", "nao").strip().lower() == "excluir" else "nao",
+        "email_inativacao": (lambda op: op if op in ("nao", "suspender", "excluir") else "nao")(
+            valores.get("EMAIL_INATIVACAO", "nao").strip().lower()),
         "planilha_inativacoes": valores.get("PLANILHA_INATIVACOES") or "historico/Inativacoes_SULTS.xlsx",
         "mensagem": valores.get("MENSAGEM_ENCERRAMENTO") or MENSAGEM_PADRAO,
         "privado": valores.get("ENCERRAMENTO_PRIVADO", "false").lower() == "true",
@@ -233,8 +234,9 @@ def _ambiente(modo_teste: bool, fechar: str | None = None, conferir_nome: bool |
     if aguardando_solicitante is not None:
         # True = a busca também traz chamados "Aguardando solicitante" (devolvidos para correção)
         env["INCLUIR_AGUARDANDO_SOLICITANTE"] = "true" if aguardando_solicitante else "false"
-    if email_inativacao in ("nao", "excluir"):
-        # excluir = depois da inativação confirmada, apaga a caixa do colaborador no cPanel (irreversível)
+    if email_inativacao in ("nao", "suspender", "excluir"):
+        # depois da inativação confirmada: suspender = inativa a caixa no cPanel (reversível);
+        # excluir = apaga a caixa e as mensagens (irreversível)
         env["EMAIL_INATIVACAO"] = email_inativacao
     if operador:
         env["SENTINELA_OPERADOR"] = operador  # vai para a planilha definitiva de inativações

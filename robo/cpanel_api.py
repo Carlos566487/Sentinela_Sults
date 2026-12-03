@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Sentinela_Sults - Cliente da UAPI do cPanel (caixas de e-mail dos colaboradores em franquias.oticasdiniz.com.br).
+Sentinela_Sults - Cliente da UAPI do cPanel (criar, suspender e excluir caixas de e-mail dos colaboradores em franquias.oticasdiniz.com.br).
 
     https://<servidor>:2083/execute/<Módulo>/<função>     Authorization: cpanel <usuário>:<TOKEN>
 
@@ -119,7 +119,26 @@ class CpanelAPI:
     def caixa_existe(self, login: str) -> bool:
         return login.lower() in self.listar_logins()
 
+    def suspensao(self, login: str) -> dict | None:
+        """{'login': bool, 'recebimento': bool} da caixa (Email/list_pops_with_disk), ou None se não existe."""
+        email = f"{login.lower()}@{self.dominio}"
+        for c in self._chamar("Email/list_pops_with_disk", {"domain": self.dominio}) or []:
+            if str(c.get("email", "")).lower() == email:
+                return {"login": bool(c.get("suspended_login")), "recebimento": bool(c.get("suspended_incoming"))}
+        return None
+
     # ------------------------------------------------------------------ escrita
+    def suspender_caixa(self, login: str) -> str:
+        """INATIVA login@dominio sem apagar nada: bloqueia o acesso (suspend_login), o recebimento
+        (suspend_incoming) e o envio (suspend_outgoing). Reversível pelo cPanel (unsuspend_*)."""
+        login = (login or "").strip().lower()
+        if not login_valido(login):
+            raise ValueError(f"login de e-mail inválido: '{login}'")
+        email = f"{login}@{self.dominio}"
+        for funcao in ("Email/suspend_login", "Email/suspend_incoming", "Email/suspend_outgoing"):
+            self._chamar(funcao, {"email": email}, escrever=True)
+        return email
+
     def excluir_caixa(self, login: str) -> str:
         """Exclui login@dominio (POST /Email/delete_pop) SEM preservar as mensagens (sem flags=passwd).
         IRREVERSÍVEL. Quem chama confere antes que a caixa existe e é da pessoa certa, e depois que sumiu.

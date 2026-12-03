@@ -135,6 +135,10 @@ SULTS depois da garantia do 29.1 (a API da SULTS não serve: `/api/v2/empresa/us
 exige token v1). Validado no cPanel real com uma caixa descartável (criada, protegida pelo Teste e pelo CPF diferente,
 excluída e conferida).
 
+## 7.2 Implementado (v3.13, 03/12/2026): opção de inativar (suspender)
+
+O painel passa a oferecer as duas ações, escolhidas a cada execução: **Inativar** (suspender) ou **Excluir**. A suspensão usa `Email/suspend_login`, `Email/suspend_incoming` e `Email/suspend_outgoing` (POST, parâmetro `email` com o endereço completo) e é conferida em `Email/list_pops_with_disk`, que traz `suspended_login` e `suspended_incoming` (não traz `suspended_outgoing`). Validado no cPanel real com uma caixa descartável: antes `suspended_login=None` e `suspended_incoming=0`; depois os dois `1`; a caixa continua existindo. A caixa foi excluída no fim do teste. Para reativar: `unsuspend_login`, `unsuspend_incoming` e `unsuspend_outgoing` (pelo cPanel; o robô não reativa).
+
 ## 8. O que falta (diretores e inativação)
 
 1. Do administrador da hospedagem:

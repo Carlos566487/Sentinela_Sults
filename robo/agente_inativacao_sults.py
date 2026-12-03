@@ -1010,8 +1010,8 @@ def inativar_pessoa(contexto: BrowserContext, dados: dict) -> str:
 
 
 def _pos_inativacao(contexto, api, chamado, dados, resultado, id_trat, modo) -> dict:
-    """Depois do 29.1 (não altera os passos 15 a 29): lê a página da pessoa, exclui o e-mail no cPanel se
-    EMAIL_INATIVACAO=excluir e grava a planilha definitiva. Nunca interrompe o processo."""
+    """Depois do 29.1 (não altera os passos 15 a 29): lê a página da pessoa, inativa (suspende) ou exclui o
+    e-mail no cPanel conforme EMAIL_INATIVACAO e grava a planilha definitiva. Nunca interrompe o processo."""
     if resultado not in ("ok", "teste"):
         return {}
     import inativacao_email as pos

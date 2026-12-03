@@ -99,20 +99,27 @@ with st.container(border=True):
                  "INCLUIR_AGUARDANDO_SOLICITANTE no .env do robô.")
         if not cfg["api_ok"]:
             aguardando_solicitante = False
-        excluir_email = st.toggle(
-            "Excluir o e-mail do colaborador no cPanel", value=cfg.get("email_inativacao") == "excluir",
-            key="inat_excluir_email", disabled=not (robo_ok and cfg.get("cpanel_ok")),
-            help="Ligado: depois da inativação confirmada (botão verde 'Ativar Pessoa'), o robô lê o e-mail na "
-                 "página da pessoa na SULTS e exclui a caixa @franquias no cPanel, COM as mensagens. Só exclui se o "
-                 "CPF da página for o do chamado e houver uma única caixa do domínio. No Teste só informa o que "
-                 "seria excluído. O padrão vem de EMAIL_INATIVACAO no .env do robô.")
+        opcoes_email = {"nao": "Manter", "suspender": "Inativar", "excluir": "Excluir"}
+        email_inativacao = st.radio(
+            "E-mail do colaborador no cPanel", list(opcoes_email), format_func=opcoes_email.get, horizontal=True,
+            index=list(opcoes_email).index(cfg.get("email_inativacao", "nao")), key="inat_email_cpanel",
+            disabled=not (robo_ok and cfg.get("cpanel_ok")),
+            help="Depois da inativação confirmada (botão verde 'Ativar Pessoa'), o robô lê o e-mail na página da "
+                 "pessoa na SULTS e trata a caixa @franquias no cPanel. Manter: não mexe no e-mail. Inativar: "
+                 "suspende a caixa (bloqueia acesso, recebimento e envio) sem apagar nada; dá para reativar no "
+                 "cPanel. Excluir: apaga a caixa COM as mensagens. Só age se o CPF da página for o do chamado e "
+                 "houver uma única caixa do domínio. No Teste só informa o que seria feito. O padrão vem de "
+                 "EMAIL_INATIVACAO no .env do robô.")
         if not cfg.get("cpanel_ok"):
-            excluir_email = False
-            st.caption(":material/link_off: Exclusão do e-mail indisponível: cPanel não configurado no .env do robô.")
-        elif excluir_email and modo == "real":
+            email_inativacao = "nao"
+            st.caption(":material/link_off: Inativar/excluir o e-mail indisponível: cPanel não configurado no .env "
+                       "do robô.")
+        elif email_inativacao == "excluir" and modo == "real":
             st.caption(":red[:material/delete_forever: A caixa de e-mail e **todas as mensagens** serão apagadas. "
                        "Não há como desfazer.]")
-email_inativacao = "excluir" if excluir_email else "nao"
+        elif email_inativacao == "suspender" and modo == "real":
+            st.caption(":orange[:material/block: A caixa de e-mail será suspensa (acesso, recebimento e envio). "
+                       "As mensagens ficam guardadas e dá para reativar no cPanel.]")
 modo_teste = modo != "real"
 
 if not tem_operador:
@@ -681,7 +688,7 @@ with aba_hist:
         st.markdown("#### :material/table_view: Planilha de inativações")
         if arq_inat is None or not arq_inat.exists():
             st.caption("Ainda sem registros. A planilha é criada na primeira inativação em Produção, com o chamado, a "
-                       "data da inativação e da exclusão do e-mail, os dados do colaborador e do solicitante.")
+                       "data da inativação e da ação no e-mail, os dados do colaborador e do solicitante.")
         else:
             try:
                 planilha_inat = pd.read_excel(arq_inat, dtype=str).fillna("")
@@ -689,17 +696,18 @@ with aba_hist:
                 planilha_inat = None
                 st.warning(f"Não consegui ler a planilha ({type(erro).__name__}). Feche-a no Excel e atualize.")
             if planilha_inat is not None:
-                c1, c2, c3 = st.columns(3)
+                situacao_email = planilha_inat.get("Situação do e-mail", pd.Series(dtype=str))
+                c1, c2, c3, c4 = st.columns(4)
                 c1.metric("Inativações registradas", len(planilha_inat), border=True)
-                c2.metric("E-mails excluídos", int((planilha_inat.get("Situação do e-mail", pd.Series(dtype=str))
-                                                    == "Excluído").sum()), border=True)
-                c3.metric("Última", (planilha_inat["Registrado em"].iloc[-1] if len(planilha_inat) else "-"),
+                c2.metric("E-mails inativados", int((situacao_email == "Inativado (suspenso)").sum()), border=True)
+                c3.metric("E-mails excluídos", int((situacao_email == "Excluído").sum()), border=True)
+                c4.metric("Última", (planilha_inat["Registrado em"].iloc[-1] if len(planilha_inat) else "-"),
                           border=True)
                 ver = planilha_inat.tail(20).iloc[::-1].copy()
                 if "CPF" in ver:
                     ver["CPF"] = ver["CPF"].map(v.mascarar_cpf)
                 st.dataframe(ver[[c for c in ["Registrado em", "Chamado", "Colaborador", "CPF", "Situação do e-mail",
-                                              "E-mail excluído", "Solicitante", "Unidade do solicitante"]
+                                              "E-mail tratado", "E-mail excluído", "Solicitante", "Unidade do solicitante"]
                                   if c in ver]], hide_index=True)
                 st.download_button("Baixar a planilha completa", arq_inat.read_bytes(), file_name=arq_inat.name,
                                    icon=":material/download:",
