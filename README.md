@@ -4,7 +4,7 @@
 
 # Sentinela_Sults
 
-**Automação do ciclo de usuários do SULTS (cadastro e inativação): robô RPA + painel web de operação**
+**Automação do ciclo de usuários do SULTS (cadastro, criação por chamado, inativação e e-mail corporativo): robô RPA + painel web de operação**
 
 ![Versão](https://img.shields.io/badge/versão-3.14-B7002B)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
@@ -23,23 +23,24 @@ Diniz Franchising · Tecnologia da Informação
 ## Sumário
 
 1. [Visão geral](#1-visão-geral)
-2. [Benefícios](#2-benefícios)
-3. [Arquitetura](#3-arquitetura)
-4. [Fluxo de inativação](#4-fluxo-de-inativação)
-5. [Fluxo de cadastro de colaboradores](#5-fluxo-de-cadastro-de-colaboradores)
-6. [Telas do painel](#6-telas-do-painel)
-7. [Requisitos](#7-requisitos)
-8. [Instalação](#8-instalação)
-9. [Configuração](#9-configuração)
-10. [Como usar](#10-como-usar)
-11. [Travas de segurança](#11-travas-de-segurança)
-12. [Rastreabilidade, logs e códigos de saída](#12-rastreabilidade-logs-e-códigos-de-saída)
-13. [Estrutura do repositório](#13-estrutura-do-repositório)
-14. [Testes](#14-testes)
-15. [Segurança e LGPD](#15-segurança-e-lgpd)
-16. [Solução de problemas](#16-solução-de-problemas)
-17. [Histórico de versões](#17-histórico-de-versões)
-18. [Responsáveis e suporte](#18-responsáveis-e-suporte)
+2. [Principais funções](#2-principais-funções)
+3. [Benefícios](#3-benefícios)
+4. [Arquitetura](#4-arquitetura)
+5. [Fluxo de inativação](#5-fluxo-de-inativação)
+6. [Fluxo de cadastro de colaboradores](#6-fluxo-de-cadastro-de-colaboradores)
+7. [Telas do painel](#7-telas-do-painel)
+8. [Requisitos](#8-requisitos)
+9. [Instalação](#9-instalação)
+10. [Configuração](#10-configuração)
+11. [Como usar](#11-como-usar)
+12. [Travas de segurança](#12-travas-de-segurança)
+13. [Rastreabilidade, logs e códigos de saída](#13-rastreabilidade-logs-e-códigos-de-saída)
+14. [Estrutura do repositório](#14-estrutura-do-repositório)
+15. [Testes](#15-testes)
+16. [Segurança e LGPD](#16-segurança-e-lgpd)
+17. [Solução de problemas](#17-solução-de-problemas)
+18. [Histórico de versões](#18-histórico-de-versões)
+19. [Responsáveis e suporte](#19-responsáveis-e-suporte)
 
 ---
 
@@ -50,8 +51,13 @@ O **Sentinela_Sults** automatiza o ciclo de usuários do SULTS da Óticas Diniz,
 - **Inativação:** trata de ponta a ponta os chamados **"Solicitação de inativação de Usuário"**. Encontra o
   chamado, assume, lê o CPF do colaborador, inativa a pessoa no SULTS, **confere o resultado** e só então registra
   a resposta e encerra o chamado. Opcionalmente inativa **só pelo CPF**, trata também os chamados
-  **"Aguardando solicitante"** (com o CPF corrigido lido da resposta do solicitante) e **exclui o e-mail
-  corporativo** do colaborador no cPanel. Cada inativação fica registrada na **planilha definitiva de inativações**.
+  **"Aguardando solicitante"** (com o CPF corrigido lido da resposta do solicitante) e **inativa (suspende) ou
+  exclui o e-mail corporativo** do colaborador no cPanel. Cada inativação fica registrada na **planilha definitiva
+  de inativações**.
+- **Criação de usuário por chamado:** atende os chamados **"Solicitação de Criação de Usuário"** abertos pelas lojas.
+  Lê o formulário, confere o CPF na Base SULTS e decide o caminho: cadastra o colaborador novo, ou reativa e
+  redefine a senha de quem já tem cadastro, sempre com a **mesma senha** na SULTS e no e-mail corporativo, e
+  responde ao solicitante com a mensagem de boas-vindas no padrão da Diniz.
 - **Cadastro:** recebe os pedidos de novos colaboradores (Forms e planilhas enviadas pelos diretores em chamado),
   confere os dados, **cadastra a pessoa e o login na SULTS** (pela API ou pela tela, como a equipe faria à mão),
   cria o **e-mail corporativo no cPanel**, abre e conclui os chamados **"Solicitação de Criação de Usuário"** e
@@ -66,11 +72,29 @@ ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 | **Painel de Automação SULTS** | [`painel/`](painel/) | Python · Streamlit | Interface da equipe: mostra os pedidos, roda o robô e mostra o resultado com o próximo passo |
 
 > **Em uma frase:** a equipe abre o painel, confere os pedidos, escolhe **Teste** ou **Produção** e clica em
-> **Atender** (inativação) ou **Cadastrar** (cadastro). O robô faz o resto e devolve o resultado de cada pedido.
+> **Atender** (inativação e criação por chamado) ou **Cadastrar** (cadastro por planilha). O robô faz o resto e
+> devolve o resultado de cada pedido.
 
 ---
 
-## 2. Benefícios
+## 2. Principais funções
+
+| Função | O que entrega |
+|---|---|
+| **Inativação de usuários** | Atende os chamados de inativação de ponta a ponta: identifica o colaborador pelo CPF, inativa o acesso na SULTS, confirma o resultado na tela e encerra o chamado com a resposta padrão. |
+| **E-mail do colaborador desligado** | Inativa (suspende) ou exclui a caixa de e-mail corporativo no cPanel logo após a inativação confirmada, com conferência do CPF. |
+| **Criação de usuário por chamado** | Lê os pedidos das lojas, confere o CPF na Base SULTS e cadastra o colaborador novo ou reativa e redefine a senha de quem já possui cadastro. |
+| **Cadastro por planilha** | Recebe pedidos do Forms e planilhas dos diretores, valida os dados e cadastra pessoa, vínculo com a loja, cargo, visão e login na SULTS. |
+| **E-mail corporativo** | Cria a caixa no cPanel ou redefine a senha, sempre com a mesma senha provisória do acesso à SULTS. |
+| **Comunicação com o solicitante** | Responde no chamado com a mensagem de boas-vindas no padrão da Diniz, pronta também para envio por WhatsApp, e devolve ao solicitante os pedidos com dados inválidos. |
+| **Base SULTS atualizada** | Extrai pela API a base de colaboradores e diretores ativos, ou recebe a exportação manual, para conferir cada pedido. |
+| **Visão da fila** | Mostra os chamados abertos por assunto e situação, sem alterar nada na SULTS. |
+| **Rastreabilidade e controle** | Registra cada ação em histórico, log diário e planilhas definitivas de cadastros e de inativações. |
+| **Operação segura** | Modo Teste sem efeito real, travas de conferência em cada etapa, credenciais apenas no `.env` e senhas fora de logs. |
+
+---
+
+## 3. Benefícios
 
 | Antes (manual) | Com o Sentinela_Sults |
 |---|---|
@@ -82,12 +106,14 @@ ambiente Python único (`.venv`) e dois componentes que trabalham juntos:
 | Cadastro manual tela a tela, com risco de esquecer o login, o e-mail ou o chamado | O robô cria pessoa, vínculo com a loja, cargo, visão e login; o painel cria o e-mail e conclui os chamados |
 | Caixa de e-mail do ex-colaborador esquecida no servidor | Exclusão da caixa no cPanel logo depois da inativação confirmada, conferida pelo CPF |
 | Sem um registro único das inativações | **Planilha definitiva**: chamado, datas, colaborador e solicitante de cada inativação |
+| Pedido de criação de usuário tratado à mão: conferir o CPF, cadastrar ou trocar a senha, criar o e-mail e redigir a resposta | O robô decide o caminho pelo CPF, executa tudo com a mesma senha e responde com a mensagem padrão da Diniz |
+| Base de colaboradores desatualizada | Extração da Base SULTS pela API em um clique |
 | Mesma pessoa pedida duas vezes gera dois logins e duas caixas de e-mail | CPF já recebido em outro pedido **bloqueia** o recebimento da planilha |
 | Pedido marcado como concluído sem a pessoa existir na SULTS | **Concluir** só libera quem o robô já criou na SULTS |
 
 ---
 
-## 3. Arquitetura
+## 4. Arquitetura
 
 ```mermaid
 flowchart LR
@@ -100,6 +126,7 @@ flowchart LR
         P2["Chamados na SULTS<br/>somente leitura"]
         P3["Histórico e<br/>chamados encerrados"]
         P4["Cadastro de colaboradores<br/>fila · planilhas · e-mails"]
+        P5["Criação de usuário<br/>chamados das lojas"]
     end
 
     subgraph Robo["robo/ · Python"]
@@ -108,6 +135,7 @@ flowchart LR
         R3[("historico/<br/>rastreabilidade.csv")]
         R4["cadastro_tela.py<br/>cadastro_colaboradores.py"]
         R5["abertura_chamados.py<br/>cpanel_api.py"]
+        R6["criacao_usuario.py<br/>mensagem_acesso.py · base_sults.py"]
     end
 
     subgraph SULTS["SULTS · Óticas Diniz"]
@@ -131,6 +159,10 @@ flowchart LR
     R4 --> R2
     R5 --> R2
     R5 -- "HTTPS + token" --> CP
+    P5 -- "processo separado" --> R6
+    R6 -- "Microsoft Edge<br/>(pessoa e senha)" --> S1
+    R6 --> R2
+    R6 --> R5
 ```
 
 **Por que híbrido (API + navegador)?** A API v2 do SULTS permite **buscar, ler e encerrar** chamados, mas não tem
@@ -149,10 +181,14 @@ Microsoft Edge, e a API confere cada uma delas.
 | Cadastrar pessoa e login | Tela (Nova Pessoa) ou API (módulo Empresas) | Id da pessoa no endereço salvo |
 | Criar o e-mail corporativo | API do cPanel | Sem duplicar caixa nem usar login de outra pessoa |
 | Abrir e concluir chamados de criação | API | Sem duplicar (busca por título antes de abrir) |
+| Ler os chamados de criação das lojas | API (formulário e respostas do solicitante) | CPF, CNPJ, nome e telefone validados |
+| Reativar a pessoa e definir a nova senha | Tela (Editar pessoa já existente) | Botão *Inativar Pessoa* após reativar; quadro de senha fechado após salvar |
+| Nova senha do e-mail corporativo | API do cPanel (`passwd_pop`) | Mesma senha da SULTS |
+| Extrair a Base SULTS | API v1 (somente leitura) | Uma linha por pessoa e loja |
 
 ---
 
-## 4. Fluxo de inativação
+## 5. Fluxo de inativação
 
 ```mermaid
 flowchart TD
@@ -300,7 +336,7 @@ stateDiagram-v2
 
 ---
 
-## 5. Fluxo de cadastro de colaboradores
+## 6. Fluxo de cadastro de colaboradores
 
 Página **Cadastro de colaboradores** do painel. Os pedidos chegam por dois caminhos e vão para uma fila única:
 
@@ -403,7 +439,7 @@ Power Automate, que não tem CPF, como se fosse a base.
 
 ---
 
-## 6. Telas do painel
+## 7. Telas do painel
 
 ### Inativação de usuário
 
@@ -420,6 +456,17 @@ Abas **Fila** (pedidos prontos, conferência individual e em lote), **Receber pl
 diretor com as pendências de cada linha), **Gerar e-mails** (caixas avulsas no cPanel) e **Planilha de cadastros**.
 Escolhas de execução: modo do cadastro (**Manual**, **Teste**, **Produção**) e meio (**Pela tela** ou **API**).
 Ordem de trabalho: **1) Cadastrar na SULTS**, **2) Concluir**.
+
+### Criação de usuário (chamados)
+
+**Consultar chamados** lê os pedidos das lojas e mostra, para cada um, o caminho decidido pelo CPF: **Novos**,
+**Já cadastrados** e **Devolver ao solicitante**. Escolhas de execução: **Teste** ou **Produção** e a **mensagem de
+encerramento** (**Modelo WhatsApp** ou **Padrão**). Cada atendimento concluído traz a mensagem pronta para copiar.
+
+### Fontes e regras
+
+Base SULTS (**Extrair agora** pela API ou envio manual), relatório de diretores, fontes de dados e regras de cargo e
+visão.
 
 ### Chamados na SULTS
 
@@ -438,7 +485,7 @@ Visão geral dos pedidos de acesso, alertas da planilha de controle e últimas a
 
 ---
 
-## 7. Requisitos
+## 8. Requisitos
 
 | Item | Versão / observação |
 |---|---|
@@ -447,18 +494,20 @@ Visão geral dos pedidos de acesso, alertas da planilha de controle e últimas a
 | Microsoft Edge | Já instalado no Windows (o robô não baixa outro navegador) |
 | Usuário SULTS do robô | Com acesso a Chamados e a Unidades › Colaboradores |
 | Token da API v2 do SULTS | Gerado em *Segurança › API › Gestão de Tokens v2* (opcional, mas recomendado) |
+| Token da API v1 do SULTS | Somente leitura, para extrair a Base SULTS (`SULTS_API_TOKEN_V1`; opcional) |
+| Acesso ao cPanel | Token da API do cPanel para criar, suspender, excluir e redefinir caixas de e-mail |
 | Planilha de controle | `Controle_Acesso_SULTS.xlsx` no SharePoint da TI (usada pelo painel) |
 
 ---
 
-## 8. Instalação
+## 9. Instalação
 
 ```powershell
 cd C:\Agentes
 git clone https://github.com/Carlos566487/Sentinela_Sults.git
 cd Sentinela_Sults
 .\instalar.bat                  # cria o .venv único e instala robô + painel (versões fixas)
-notepad robo\.env               # preencha conforme a seção 9 (criado a partir do .env.example)
+notepad robo\.env               # preencha conforme a seção 10 (criado a partir do .env.example)
 ```
 
 | Atalho (raiz) | O que faz |
@@ -470,12 +519,12 @@ notepad robo\.env               # preencha conforme a seção 9 (criado a partir
 Informe seu nome em **Operador**, na barra lateral do painel, antes de executar ações.
 
 > As versões das bibliotecas são fixas em `robo/requirements.txt` e `painel/requirements.txt` (validadas em
-> produção). Atualize-as só depois de rodar os testes (seção 14): o pandas 3.1, por exemplo, quebra a leitura da
+> produção). Atualize-as só depois de rodar os testes (seção 15): o pandas 3.1, por exemplo, quebra a leitura da
 > planilha.
 
 ---
 
-## 9. Configuração
+## 10. Configuração
 
 Toda a configuração do robô fica no arquivo **`robo/.env`** (nunca vai para o Git). Modelo completo em
 [`robo/.env.example`](robo/.env.example).
@@ -534,7 +583,7 @@ O nome, o componente e a versão exibidos no painel ficam em [`painel/config.py`
 
 ---
 
-## 10. Como usar
+## 11. Como usar
 
 ### Rotina recomendada
 
@@ -589,7 +638,7 @@ flowchart LR
 
 ---
 
-## 11. Travas de segurança
+## 12. Travas de segurança
 
 O robô **para sem inativar ninguém** quando:
 
@@ -616,7 +665,7 @@ Outras garantias:
 
 ---
 
-## 12. Rastreabilidade, logs e códigos de saída
+## 13. Rastreabilidade, logs e códigos de saída
 
 **Rastreabilidade** (`robo/historico/rastreabilidade.csv`, separado por `;`, abre no Excel). A linha é gravada
 **antes** de qualquer alteração no SULTS e atualizada no final. Exemplo com dados fictícios:
@@ -653,7 +702,7 @@ id_tratamento;chamado;cpf_formatado;colaborador;inicio;fim;tentativas;resultado;
 
 ---
 
-## 13. Estrutura do repositório
+## 14. Estrutura do repositório
 
 ```text
 C:\Agentes\Sentinela_Sults/
@@ -705,7 +754,7 @@ Documentação detalhada: [manual do robô](robo/README.md) · [manual do painel
 
 ---
 
-## 14. Testes
+## 15. Testes
 
 ```powershell
 .venv\Scripts\python -m pip install -r requirements-dev.txt   # uma vez (pytest)
@@ -738,7 +787,7 @@ cd ..\painel
 
 ---
 
-## 15. Segurança e LGPD
+## 16. Segurança e LGPD
 
 - **Credenciais e token só no `.env`**, que está no `.gitignore`. O token **nunca** é escrito em log, print ou
   exceção.
@@ -758,7 +807,7 @@ cd ..\painel
 
 ---
 
-## 16. Solução de problemas
+## 17. Solução de problemas
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
@@ -781,7 +830,7 @@ Mais casos no [manual do robô](robo/README.md#13-solução-de-problemas).
 
 ---
 
-## 17. Histórico de versões
+## 18. Histórico de versões
 
 ```mermaid
 timeline
@@ -835,7 +884,7 @@ Histórico completo no [manual do robô](robo/README.md#16-histórico-de-versõe
 
 ---
 
-## 18. Responsáveis e suporte
+## 19. Responsáveis e suporte
 
 | Papel | Área |
 |---|---|
