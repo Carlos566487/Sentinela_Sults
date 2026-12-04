@@ -24,6 +24,8 @@ pagina = st.navigation(
         "Chamados": [
             st.Page("app_pages/chamados_sults.py", title="Chamados na SULTS", icon=":material/inbox:"),
             st.Page("app_pages/cadastro.py", title="Cadastro de colaboradores", icon=":material/person_add:"),
+            st.Page("app_pages/criacao_chamados.py", title="Criação de usuário (chamados)",
+                    icon=":material/how_to_reg:"),
             st.Page("app_pages/inativacao.py", title="Inativação de usuário", icon=":material/person_off:"),
         ],
         "Controle": [
@@ -53,6 +55,8 @@ ROTULOS_CADASTRO = {"simulacao": "Manual", "teste": "Teste", "producao": "Produ�
 rotulo_modo = None
 if pagina.title == "Inativação de usuário":
     rotulo_modo = "Produção" if st.session_state.get("inat_modo") == "real" else "Teste"
+elif pagina.title == "Criação de usuário (chamados)":
+    rotulo_modo = "Produção" if st.session_state.get("cri_modo") == "real" else "Teste"
 elif pagina.title == "Chamados na SULTS":
     rotulo_modo = "Somente leitura"
 elif pagina.title == "Cadastro de colaboradores":

@@ -68,7 +68,7 @@ cadastro** permite escolher uma ou as duas planilhas:
 | **Planilha 1** | Pedidos do Forms (`Controle_Acesso_SULTS.xlsx`, aba *Respostas Forms*, espelhada na aba *Pedidos*) | `Forms 38` |
 | **Planilha 2** | *Planilha para Preenchimento SULTS* enviada pelo diretor no chamado *Solicitação de Criação de Acessos Via Planilha*. Na aba **Receber planilha**, informe o nº do chamado e escolha o arquivo; o painel mostra a prévia (linhas, pendências por linha) e só grava ao confirmar: ele fica em `dados/planilhas_chamados/` (fora do git) | `Chamado 4567 · linha 3` |
 
-**Senha provisória (v3.7, padrão da Planilha 2):** `DF@<ano>#` + as 4 primeiras letras do **primeiro nome**, em
+**Senha provisória (v3.7, padrão da Planilha 2):** `DF@<ano>#` + as 4 primeiras letras do **primeiro nome** (5 desde a v3.14), em
 minúsculas e sem acento (ex.: Maria da Silva → `DF@2026#mari`; João → `DF@2026#joao`; Ana Lucia → `DF@2026#ana`). É a
 mesma regra da fórmula da coluna SENHA da planilha, sem os defeitos dela (acentos e espaço no fim). As colunas de senha
 da planilha são ignoradas e recalculadas. O prefixo fica em `config.SENHA_PREFIXO` (variável `SULTS_SENHA_PREFIXO`).
@@ -89,7 +89,7 @@ numa linha curta). Abaixo, quatro abas: **Fila de cadastro** (passos 1 a 3 e a c
 
 **Gerar e-mails (v3.8):** cria caixas `login@franquias.oticasdiniz.com.br` no cPanel para pessoas que não estão nas
 planilhas (não cria usuário na SULTS nem abre chamado). Digite um nome por linha; login e senha em branco seguem o padrão
-(login sugerido sem conflito com a SULTS e o cPanel; senha `DF@<ano>#` + 4 letras). Modo **Teste** só confere;
+(login sugerido sem conflito com a SULTS e o cPanel; senha `DF@<ano>#` + 5 letras desde a v3.14). Modo **Teste** só confere;
 **Produção** cria pelo robô (`abertura_chamados.py criar-emails`) e registra na planilha de cadastros com pedido
 `EM-<login>` e origem *E-mail avulso*. A senha só aparece na tela e na planilha de cadastros, nunca em log.
 
@@ -181,6 +181,8 @@ mudar), em processo separado, com o `.venv` único do projeto e o `.env` do rob�
 **Conferir o nome (01/12/2026):** ao lado do Modo de execução há a chave *Conferir o nome do colaborador*. Ligada, o robô compara o nome do chamado com o da SULTS e para se forem diferentes. Desligada, inativa **só pelo CPF**: o painel passa `CONFERIR_NOME=false` ao robô só naquela execução (o `.env` não muda; ele define o padrão da chave), o aviso "Nome diferente do cadastro" some da lista e o histórico anota "só pelo CPF (nome não conferido)".
 
 **Exclusão do e-mail e planilha de inativações (01/12/2026):** a chave *Excluir o e-mail do colaborador no cPanel* (só com o cPanel configurado) faz o robô, depois da inativação confirmada, ler o e-mail na página da pessoa na SULTS e excluir a caixa `@franquias` **com as mensagens** (irreversível; em Produção a página mostra o aviso em vermelho; no Teste só informa "seria excluída"). O resultado de cada chamado mostra a situação do e-mail. A aba *Histórico e pendências* mostra a **Planilha de inativações** (gravada pelo robô a cada pessoa inativada em Produção, com chamado, datas, colaborador e solicitante), com as últimas 20 linhas (CPF mascarado) e o botão para baixar a planilha completa. O operador informado no painel vai para a planilha.
+
+**Criação de usuário pelos chamados (04/12/2026):** nova página *Criação de usuário (chamados)*. **Consultar chamados** lê os pedidos da Fila e os recebidos, com nome, CPF, telefone, cargo, diretor, CNPJ e visão, e separa em **Novos** (assume, cadastra pela tela, cria o e-mail com a mesma senha, responde e encerra), **Devolver** (dados inválidos: resposta pública editável e Aguardando solicitante) e **Já cadastrados** (mesma loja: nova senha pela tela e no e-mail, resposta e encerramento; inativos são reativados antes; em outra loja aguardam prints). Cada chamado concluído entra na planilha de cadastros. **Mensagem de encerramento**: *Modelo WhatsApp* (texto de boas-vindas da Diniz, publicado no chamado e mostrado num bloco com botão de copiar) ou *Padrão*. Senha provisória com 5 letras do primeiro nome. Em *Fontes e regras > Base SULTS*: **Extrair agora** (API v1, precisa de `SULTS_API_TOKEN_V1`) e envio manual do relatório de diretores. A Base passou a ser só `Base_SULTS_*.xlsx`.
 
 **Inativar o e-mail (03/12/2026):** a chave virou a escolha *E-mail do colaborador no cPanel*: **Manter**, **Inativar** (suspende a caixa: a pessoa não entra, não recebe e não envia; as mensagens ficam e dá para reativar no cPanel; em Produção a página mostra o aviso em laranja) ou **Excluir** (como na v3.12, com o aviso em vermelho). A planilha mostra a ação escolhida, e o histórico conta os e-mails inativados e os excluídos.
 

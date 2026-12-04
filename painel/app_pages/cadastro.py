@@ -103,7 +103,7 @@ def texto_recusado(nome, motivo):
 
 
 def senha_sugerida(nome: str) -> str:
-    """Padrão da planilha do diretor: DF@<ano>#<4 letras do primeiro nome> (ver planilha_diretor.gerar_senha)."""
+    """Padrão da planilha do diretor: DF@<ano>#<5 letras do primeiro nome> (ver planilha_diretor.gerar_senha)."""
     return p2.gerar_senha(nome)
 
 
@@ -791,7 +791,7 @@ def secao_receber_planilha():
                                     "Linha": st.column_config.NumberColumn(width="small")})
         if tem_senha:
             st.caption(":material/key_off: A planilha tem senhas preenchidas: elas são ignoradas. O painel usa o "
-                       "padrão DF@ano# + 4 primeiras letras do primeiro nome.")
+                       "padrão DF@ano# + 5 primeiras letras do primeiro nome.")
         if prontas < len(conf):
             st.caption(":orange[As linhas com pendência também entram na fila, como **Corrigir dados**: corrija na "
                        "conferência do pedido ou recuse.]")
@@ -1017,7 +1017,7 @@ def secao_gerar_emails():
                 "Nome completo": st.column_config.TextColumn(width="large", required=True,
                                                              help="Nome e sobrenome da pessoa."),
                 "Login": st.column_config.TextColumn(default="", help="Opcional. Em branco: sugerido a partir do nome."),
-                "Senha": st.column_config.TextColumn(default="", help="Opcional. Em branco: DF@ano# + 4 letras do primeiro nome."),
+                "Senha": st.column_config.TextColumn(default="", help="Opcional. Em branco: DF@ano# + 5 letras do primeiro nome."),
             })
         linhas = [x for x in editado.to_dict("records") if str(x.get("Nome completo") or "").strip()]
         if not linhas:
@@ -1241,7 +1241,7 @@ def secao_fila():
                     padrao = senha_sugerida(nome)
                     senha = a.text_input("Senha provisória" + (" (SULTS e e-mail)" if com_email else " (vai ao diretor)"),
                                          padrao, key=f"c_senha_{rid}_{padrao}",
-                                         help="Padrão DF@ano#4 primeiras letras do primeiro nome. Use esta senha ao criar "
+                                         help="Padrão DF@ano# + 5 primeiras letras do primeiro nome. Use esta senha ao criar "
                                               "o login na SULTS. "
                                               + ("O robô cria o e-mail corporativo com a mesma senha. " if com_email else "")
                                               + ("Ela é publicada no chamado do diretor. " if da_planilha

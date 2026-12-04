@@ -124,11 +124,14 @@ def pedidos(incluir_concluidos: bool = False) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ senha provisória
+LETRAS_SENHA = 5  # letras do primeiro nome na senha provisória (v3.14; antes 4)
+
+
 def gerar_senha(nome, ano: int | None = None) -> str:
-    """Senha provisória no padrão da planilha do diretor (fórmula da coluna SENHA): config.SENHA_PREFIXO + as 4
+    """Senha provisória no padrão da planilha do diretor (fórmula da coluna SENHA): config.SENHA_PREFIXO + as 5
     primeiras letras do PRIMEIRO nome, em minúsculas. Corrige a fórmula do Excel: tira todos os acentos (não só
     Á É Í Ó Ú maiúsculos) e nunca inclui espaço quando o primeiro nome é curto ("Ana Lucia" -> DF@2026#ana).
-    Ex.: "MARIA DA SILVA" -> DF@2026#mari; "João Souza" -> DF@2026#joao."""
+    Ex.: "MARIA DA SILVA" -> DF@2026#maria; "João Souza" -> DF@2026#joao. 5 letras desde a v3.14 (eram 4)."""
     primeiro = (v.sem_acento(str(nome or "")).strip().split() or [""])[0]
-    letras = re.sub(r"[^a-z]", "", primeiro.lower())[:4]
+    letras = re.sub(r"[^a-z]", "", primeiro.lower())[:LETRAS_SENHA]
     return config.SENHA_PREFIXO.format(ano=ano or date.today().year) + letras

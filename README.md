@@ -6,12 +6,12 @@
 
 **Automação do ciclo de usuários do SULTS (cadastro e inativação): robô RPA + painel web de operação**
 
-![Versão](https://img.shields.io/badge/versão-3.13-B7002B)
+![Versão](https://img.shields.io/badge/versão-3.14-B7002B)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-Microsoft%20Edge-2EAD33?logo=playwright&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-painel-FF4B4B?logo=streamlit&logoColor=white)
 ![API](https://img.shields.io/badge/SULTS-API%20v2-1C1C21)
-![Testes](https://img.shields.io/badge/testes-206%20passando-2EAD33)
+![Testes](https://img.shields.io/badge/testes-244%20passando-2EAD33)
 ![LGPD](https://img.shields.io/badge/LGPD-dados%20fora%20do%20Git-1C1C21)
 
 Diniz Franchising · Tecnologia da Informação
@@ -369,6 +369,38 @@ No modo **Teste** o robô preenche a tela inteira e **não clica em Salvar**.
 - **Planilha de cadastros** (`painel/dados/Cadastros_SULTS.xlsx`, fora do Git): login, e-mail e senha provisória
   de cada cadastro. A senha **não** vai para log nem histórico.
 
+### Atendimento dos chamados de criação de usuário (v3.14)
+
+Página **Criação de usuário (chamados)** e `robo/criacao_usuario.py`. A consulta lê pela API os chamados do assunto
+*Solicitação de Criação de Usuário* que estão na **Fila** ou **recebidos** pelo robô e extrai do formulário: nome
+completo, CPF, telefone de contato, cargo/função, diretor responsável, CNPJ da loja, a visão pedida e o número do
+chamado. Se o solicitante respondeu corrigindo o CPF, vale o CPF da resposta mais recente.
+
+| Caminho | Quando | O que acontece |
+|---|---|---|
+| **Novo** | CPF fora da Base SULTS | Assume o chamado (se estiver na Fila), cadastra pessoa e login **pela tela**, cria o e-mail no cPanel com a **mesma senha** e responde no chamado (resposta **pública**: usuário, e-mail e senha provisória); encerra conforme `FECHAR_CHAMADO` |
+| **Já cadastrado** | CPF na Base SULTS, mesma loja | Assume, abre a pessoa (Verificar CPF > Editar pessoa já existente), se estiver **inativa** clica em **Ativar Pessoa** (print 7_G, conferido pelo botão *Inativar Pessoa*), **Alterar Senha > Definir Senha Manualmente > Salvar** (prints 7_A a 7_F), troca a senha do e-mail no cPanel ou cria a caixa, com a **mesma senha**, responde e encerra |
+| **Já cadastrado (aguarda prints)** | Pessoa em **outra loja** | O robô para sem alterar nada: a troca de vínculo ainda não foi mapeada |
+| **Devolver ao solicitante** | CPF, CNPJ, nome ou telefone inválido | Resposta pública pedindo a correção e situação *Aguardando solicitante* |
+| **Conferir** | Visão pedida sem correspondência, CPF repetido em dois chamados, formulário não lido | Nada é feito |
+
+Travas: a tela confere o CPF na SULTS ("Verificar CPF") antes de cadastrar, mesmo que a Base esteja desatualizada
+(CPF existente volta *Já existe* e nada é alterado); a resposta só é enviada depois de a caixa ser criada; um
+chamado já atendido não é repetido (`historico/criacao_atendidos.csv`, sem senha); no **Teste** a tela é
+preenchida sem salvar e nada é assumido, criado ou respondido. A senha só aparece na resposta do chamado e na
+planilha de cadastros, nunca em log, histórico ou resultado.
+
+**Mensagem de encerramento (v3.14):** a página oferece **Modelo WhatsApp** (padrão *mensagem-de-fechamento-de-chamado*: boas-vindas, dados de acesso do e-mail e da Minha Diniz/SULTS, os 3 links, o app e o suporte de TI) ou **Padrão** (resumo). O modelo é texto fixo (`robo/mensagem_acesso.py`, sem IA): só nome, e-mail, login e senhas mudam, copiados exatamente como gerados; faltando um dado, a mensagem não é gerada e o robô usa a padrão. É publicado no chamado e aparece no painel num bloco com botão de copiar. O telefone do suporte fica no `.env` do robô (`MENSAGEM_TELEFONE_SUPORTE`, obrigatório); `MENSAGEM_ATENDENTE` é opcional (vazio: "Sou do time de TI da Diniz Franchising...").
+
+**Senha provisória (v3.14):** `DF@<ano>#` + as **5** primeiras letras do primeiro nome, sem acento (Maria →
+`DF@2026#maria`), igual na SULTS e no e-mail.
+
+**Base SULTS (v3.14):** em *Fontes e regras > Base SULTS*, **Extrair agora** lê pela API v1 (`SULTS_API_TOKEN_V1`)
+as pessoas ativas e grava `Base_SULTS_<data>_API.xlsx` com as abas *Pessoas* e *Diretores* (login e visão copiados
+da última exportação manual, pelo CPF). O envio manual continua, agora também para o **relatório de diretores**.
+Correção: o painel passou a ler só os arquivos `Base_SULTS_*.xlsx` da pasta; desde 28/11 ele usava a planilha do
+Power Automate, que não tem CPF, como se fosse a base.
+
 ---
 
 ## 6. Telas do painel
@@ -639,7 +671,10 @@ C:\Agentes\Sentinela_Sults/
 │   ├── abertura_chamados.py       # chamados de criação: abrir, encerrar, concluir o do diretor, e-mails
 │   ├── cadastro_tela.py           # cadastro de pessoa e login pela tela (Edge)
 │   ├── cadastro_colaboradores.py  # cadastro de pessoa pela API v2 (módulo Empresas)
-│   ├── cpanel_api.py              # e-mail corporativo no cPanel (criar e excluir caixa)
+│   ├── cpanel_api.py              # e-mail corporativo no cPanel (criar, nova senha, suspender, excluir)
+│   ├── criacao_usuario.py         # chamados "Solicitação de Criação de Usuário" (listar, atender, devolver)
+│   ├── base_sults.py              # extração da Base SULTS pela API v1 (pessoas e diretores)
+│   ├── mensagem_acesso.py         # mensagem de liberação de acesso (modelo WhatsApp)
 │   ├── inativacao_email.py        # depois da inativação: e-mail (inativar/excluir) e planilha definitiva
 │   ├── sults_api.py               # cliente da API v2 do SULTS
 │   ├── .env / .env.example        # configuração e segredos         (.env fora do Git)
@@ -648,7 +683,7 @@ C:\Agentes\Sentinela_Sults/
 │   ├── ferramentas/               # descobrir_ids.py, gravar_tela_cadastro.bat (gravador do Playwright)
 │   ├── mapeamento/                # gravações da tela              (fora do Git)
 │   ├── docs/                      # referência da API e especificação
-│   ├── tests/                     # testes automatizados (172)
+│   ├── tests/                     # testes automatizados (202)
 │   └── README.md                  # manual técnico detalhado do robô
 └── painel/                        # Painel de Automação SULTS
     ├── streamlit_app.py           # entrada do painel e navegação
@@ -657,7 +692,7 @@ C:\Agentes\Sentinela_Sults/
     ├── core/                      # integração com o robô, API, regras e marca
     ├── dados/                     # histórico, fila, base SULTS, regras de cargo (só regras no Git)
     ├── .streamlit/config.toml     # tema com a identidade visual Diniz
-    ├── tests/                     # testes automatizados (34)
+    ├── tests/                     # testes automatizados (42)
     └── README.md                  # manual do painel
 
 Fora da pasta, por definição: a planilha Controle_Acesso_SULTS.xlsx (SharePoint da TI, alimentada pelo
@@ -772,11 +807,13 @@ timeline
     3.12 : Exclusão do e-mail na inativação
          : Planilha definitiva de inativações
     3.13 : Opção de inativar (suspender) o e-mail
+    3.14 : Atendimento dos chamados de criação de usuário
 ```
 
 | Versão | Destaques |
 |---|---|
-| **3.13** | **Opção de inativar o e-mail** no cPanel, ao lado da exclusão: o painel oferece *Manter*, *Inativar* (suspende acesso, recebimento e envio, sem apagar nada e com volta) ou *Excluir* (`EMAIL_INATIVACAO=nao\|suspender\|excluir`), com as mesmas travas. A planilha ganhou a coluna *Ação no e-mail* |
+| **3.14** | **Atendimento dos chamados "Solicitação de Criação de Usuário"** (nova página): leitura do formulário pela API, confronto com a Base SULTS e caminho **Novo** completo (assume, cadastra pela tela, cria o e-mail com a mesma senha, responde e encerra); **Devolver ao solicitante** para CPF inválido; **Já cadastrado** à espera dos prints da troca de senha. **Base SULTS pela API v1** e envio manual do relatório de diretores. Senha provisória com **5 letras**. Nova senha de e-mail no cPanel (`passwd_pop`). Correção: o painel lia a planilha errada como Base SULTS |
+| 3.13 | **Opção de inativar o e-mail** no cPanel, ao lado da exclusão: o painel oferece *Manter*, *Inativar* (suspende acesso, recebimento e envio, sem apagar nada e com volta) ou *Excluir* (`EMAIL_INATIVACAO=nao\|suspender\|excluir`), com as mesmas travas. A planilha ganhou a coluna *Ação no e-mail* |
 | 3.12 | **Exclusão do e-mail do colaborador na inativação** (chave no painel, `EMAIL_INATIVACAO`): depois da garantia do 29.1, o e-mail é lido na página da pessoa e a caixa `@franquias` é excluída no cPanel com as mensagens, com travas de CPF, domínio e conferência. **Planilha definitiva de inativações** com chamado, datas, colaborador e solicitante, gravada a cada pessoa inativada em Produção e disponível no painel |
 | 3.11 | **Inativação: chamados "Aguardando solicitante"**. Chave no painel (`INCLUIR_AGUARDANDO_SOLICITANTE`) que inclui esses chamados na lista e no robô (só com a API), coluna **Status** na lista e leitura do **CPF corrigido na resposta do solicitante** (o mais recente vale sobre o do formulário; dois CPFs na mesma resposta = parada) |
 | 3.10 | **Inativação só pelo CPF, opcional**: chave *Conferir o nome do colaborador* no painel (`CONFERIR_NOME` por execução); histórico anota quando o nome não foi conferido |

@@ -79,14 +79,14 @@ def test_remover(pasta):
 
 
 @pytest.mark.parametrize("nome, senha", [
-    ("MARIA DA SILVA", "DF@2026#mari"),        # igual à fórmula da planilha
-    ("Fulano de Tal Exemplo", "DF@2026#fula"),
+    ("MARIA DA SILVA", "DF@2026#maria"),       # 5 letras (v3.14)
+    ("Fulano de Tal Exemplo", "DF@2026#fulan"),
     ("JOÃO CONCEIÇÃO", "DF@2026#joao"),        # a fórmula deixaria "joão"
-    ("ÂNGELA SOUZA", "DF@2026#ange"),          # a fórmula deixaria "ânge"
-    ("érica lima", "DF@2026#eric"),            # acento minúsculo: a fórmula não trata
+    ("ÂNGELA SOUZA", "DF@2026#angel"),         # sem acento
+    ("érica lima", "DF@2026#erica"),           # acento minúsculo: a fórmula não trata
     ("ANA LUCIA", "DF@2026#ana"),              # a fórmula deixaria "ana " (com espaço)
     ("  Bia   Prado ", "DF@2026#bia"),         # espaços sobrando
-    ("D'ÁVILA MOTA", "DF@2026#davi"),
+    ("D'ÁVILA MOTA", "DF@2026#davil"),
 ])
 def test_senha_no_padrao_da_planilha(nome, senha):
     assert p2.gerar_senha(nome, ano=2026) == senha
@@ -94,4 +94,4 @@ def test_senha_no_padrao_da_planilha(nome, senha):
 
 def test_senha_usa_o_ano_corrente_por_padrao():
     from datetime import date
-    assert p2.gerar_senha("Maria") == f"DF@{date.today().year}#mari"
+    assert p2.gerar_senha("Maria") == f"DF@{date.today().year}#maria"

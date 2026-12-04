@@ -149,6 +149,17 @@ class CpanelAPI:
         self._chamar("Email/delete_pop", {"email": login, "domain": self.dominio}, escrever=True)
         return f"{login}@{self.dominio}"
 
+    def alterar_senha(self, login: str, senha: str) -> str:
+        """Nova senha para login@dominio (Email/passwd_pop). POST: a senha vai no corpo, nunca na URL nem no log.
+        Sem repetição em falha incerta (CpanelResultadoIncerto)."""
+        login = (login or "").strip().lower()
+        if not login_valido(login):
+            raise ValueError(f"login de e-mail inválido: '{login}'")
+        if len(senha or "") < 8:
+            raise ValueError("senha provisória com menos de 8 caracteres")
+        self._chamar("Email/passwd_pop", {"email": login, "domain": self.dominio, "password": senha}, escrever=True)
+        return f"{login}@{self.dominio}"
+
     def criar_caixa(self, login: str, senha: str, quota=QUOTA_ILIMITADA) -> str:
         """Cria login@dominio (POST /Email/add_pop). Devolve o e-mail. Sem repetição em falha incerta."""
         login = (login or "").strip().lower()

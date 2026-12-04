@@ -112,7 +112,9 @@ def arquivos_base_sults() -> list[Path]:
     pasta = config.BASE_SULTS_DIR
     if not pasta.exists():
         return []
-    arquivos = [p for p in pasta.glob("*.xlsx") if not p.name.startswith("~$")]
+    # só as exportações da base (manual ou pela API v1): a pasta também guarda outras planilhas (ex.: a do Power
+    # Automate), que não têm CPF e não podem virar a base por serem mais novas
+    arquivos = [p for p in pasta.glob("Base_SULTS_*.xlsx") if not p.name.startswith("~$")]
     return sorted(arquivos, key=_mtime, reverse=True)
 
 
@@ -187,6 +189,36 @@ def base_sults() -> tuple[pd.DataFrame, Path | None]:
         except Exception as erro:
             st.warning(f"Não consegui ler {caminho.name} ({erro}). Usando base de exemplo.")
     return _exemplo_base(), None
+
+
+def arquivos_diretores() -> list[Path]:
+    """Relatórios de diretores: envio manual (Diretores_SULTS_*.xlsx) ou a aba Diretores da extração pela API."""
+    pasta = config.BASE_SULTS_DIR
+    if not pasta.exists():
+        return []
+    arquivos = [p for p in pasta.glob("Diretores_SULTS_*.xlsx") if not p.name.startswith("~$")]
+    arquivos += [p for p in pasta.glob("Base_SULTS_*_API.xlsx") if not p.name.startswith("~$")]
+    return sorted(arquivos, key=_mtime, reverse=True)
+
+
+@st.cache_data(show_spinner=False)
+def _ler_diretores(caminho: str, _mtime_chave: float) -> pd.DataFrame:
+    abas = pd.read_excel(caminho, dtype=str, sheet_name=None)
+    df = abas.get("Diretores", next(iter(abas.values())))
+    df.columns = [str(c).strip() for c in df.columns]
+    nome = next((c for c in df.columns if c.lower() in ("nome", "diretor", "nome do diretor")), df.columns[0])
+    return pd.DataFrame({"nome": _txt(df[nome])}).query("nome != ''").reset_index(drop=True)
+
+
+def diretores_sults() -> tuple[pd.DataFrame, Path | None]:
+    """Nomes dos diretores do relatório mais recente (vazio se não houver)."""
+    arquivos = arquivos_diretores()
+    if not arquivos:
+        return pd.DataFrame({"nome": pd.Series(dtype=str)}), None
+    try:
+        return _ler_diretores(str(arquivos[0]), _mtime(arquivos[0])), arquivos[0]
+    except Exception:  # noqa: BLE001
+        return pd.DataFrame({"nome": pd.Series(dtype=str)}), None
 
 
 def idade_arquivo_dias(caminho: Path | None) -> int | None:

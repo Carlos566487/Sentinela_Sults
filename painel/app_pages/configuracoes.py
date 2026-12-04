@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -6,6 +7,7 @@ import streamlit as st
 import config
 from core import armazenamento as arm
 from core import cadastro_colaboradores as cadastro
+from core import criacao_chamados as cc
 from core import fontes
 
 aba_base, aba_fontes, aba_regras = st.tabs(["Base SULTS", "Fontes de dados", "Regras cargo → visão"])
@@ -26,6 +28,28 @@ with aba_base:
               delta_color="inverse")
 
     with st.container(border=True):
+        st.markdown("**Extrair da SULTS (API v1)**")
+        token_v1 = cc.token_v1_configurado()
+        st.caption("O robô lê pela API v1 todas as pessoas **ativas** com vínculo em loja ativa (CPF, nome, loja, "
+                   "cargo, qualificação, e-mails e telefones) e grava `Base_SULTS_<data>_API.xlsx` com as abas "
+                   "*Pessoas* e *Diretores*. A API não traz login nem visão: eles são copiados da última exportação "
+                   "manual, pelo CPF. Pessoas inativas não vêm pela API (a tela confere o CPF antes de cadastrar).")
+        if not token_v1:
+            st.caption(":orange[:material/key_off: Falta o token v1: acrescente `SULTS_API_TOKEN_V1=<token>` no "
+                       "`.env` do robô (o mesmo token v1 testado em 28/11).]")
+        if st.button("Extrair agora", icon=":material/cloud_download:", type="primary", disabled=not token_v1,
+                     key="cfg_base_api"):
+            with st.spinner("Lendo pessoas e lojas pela API v1 (alguns minutos)…"):
+                r = cc.exportar_base()
+            fontes.limpar_cache()
+            if r.get("ok"):
+                st.success(f"Base extraída: {Path(r['arquivo']).name} · {r['pessoas']:,} pessoas · {r['linhas']:,} "
+                           f"vínculos · {r['diretores']:,} diretores · login copiado em {r['com_login']:,}."
+                           .replace(",", "."))
+            else:
+                st.error(f"Extração não concluída: {r.get('motivo', '')}")
+
+    with st.container(border=True):
         st.markdown("**Atualizar a base**")
         st.caption("No SULTS, exporte *Pessoas* para Excel e envie o arquivo aqui, ou salve-o direto na pasta acima.")
         novo = st.file_uploader("Exportação Pessoas (.xlsx)", type=["xlsx"], key="cfg_base_upload")
@@ -40,6 +64,20 @@ with aba_base:
             except Exception as erro:
                 destino.unlink(missing_ok=True)
                 st.error(f"Arquivo não reconhecido como exportação do SULTS: {erro}")
+        novo_dir = st.file_uploader("Relatório de diretores (.xlsx)", type=["xlsx"], key="cfg_dir_upload",
+                                    help="Planilha com a coluna Nome (ou Diretor). Serve para conferir o diretor "
+                                         "responsável informado nos chamados de criação de usuário.")
+        if novo_dir is not None and st.button("Salvar relatório de diretores", icon=":material/save:"):
+            config.BASE_SULTS_DIR.mkdir(parents=True, exist_ok=True)
+            destino = config.BASE_SULTS_DIR / f"Diretores_SULTS_{datetime.now():%Y-%m-%d_%H%M}.xlsx"
+            destino.write_bytes(novo_dir.getvalue())
+            fontes.limpar_cache()
+            diretores, _ = fontes.diretores_sults()
+            if diretores.empty:
+                destino.unlink(missing_ok=True)
+                st.error("Nenhum nome encontrado: a planilha precisa da coluna Nome (ou Diretor).")
+            else:
+                st.success(f"Relatório salvo: {destino.name} · {len(diretores)} diretor(es).")
 
     arquivos = fontes.arquivos_base_sults()
     if arquivos:
